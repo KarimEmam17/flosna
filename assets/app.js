@@ -290,6 +290,7 @@
       '<div class="sub">Charges on your cards + money you lent − what they paid back' + (p.from ? ' · since ' + dlong(CT.parseYmd(p.from)) : '') + (p.opening ? ' · opening ' + fmt(p.opening) : '') + '</div>' +
       '<div class="stats"><div class="stat"><div class="l">Charges + lent</div><div class="v num">' + money(l.chargesTotal + l.lent, 'EGP', 0) + '</div></div><div class="stat"><div class="l">Paid back</div><div class="v num" style="color:var(--good)">' + money(l.paid, 'EGP', 0) + '</div></div></div></div>';
     h += '<button class="due" data-act="trackApps" data-id="' + p.id + '" style="width:100%;text-align:left;margin-top:10px"><span>' + (p.from ? 'Tracking from <b>' + dlong(CT.parseYmd(p.from)) + '</b>' + (p.opening ? ' · owed you ' + fmt(p.opening, 0) + ' then' : '') : 'Tracking <b>everything</b> — set an exact start date') + '</span><span class="pill">Change</span></button>';
+    h += '<button class="btn ghost mt" style="width:100%" data-act="reviewAsk" data-id="' + p.id + '">✨ Review ' + esc(p.name) + '\'s balance with Claude</button>';
     h += personMonths(l);
     if (l.review) h += '<div class="notice"><span>' + l.review + ' transfer(s) to ' + esc(p.name) + ' need a label.</span><button class="btn small ghost" data-act="reviewPerson" data-id="' + p.id + '">Review</button></div>';
     // what this person uses: tracked apps (Cursor, Apple…) — everything else stays yours
@@ -458,6 +459,80 @@
     openSheet(h);
     sheetOpen.monthKey = pid + ':' + k;
     if (reopen) { sheetOpen.sh.scrollTop = scrollTop; sheetOpen.sh.classList.add('show'); sheetOpen.scrim.classList.add('show'); }
+  }
+  // ----- Review a shared person's balance with Claude -----
+  var reviewRefs = {}, review = null;
+  function reviewData(pid) {
+    var l = data.peopleMap[pid], p = l.person, from = CT.parseYmd(p.from) || 0, refs = {}, n = 0, items = [];
+    var ref = function (t) { var r = 'i' + (++n); refs[r] = t.id; return r; };
+    var counted = {};
+    l.charges.forEach(function (t) { counted[t.id] = 1; items.push({ ref: ref(t), date: ymd(t.time), type: 'charge_counted', amount: Math.round(t.egp), shop: t.app || t.merchant, why: t.autoOwner ? 'tracked app' : 'picked' }); });
+    l.payments.forEach(function (t) { counted[t.id] = 1; items.push({ ref: ref(t), date: ymd(t.time), type: (t.purpose === 'paid' || t.purpose === 'card') ? 'payment_counted' : 'payment_not_counted', amount: Math.round(t.egp), from: t.party }); });
+    l.sent.forEach(function (t) { counted[t.id] = 1; items.push({ ref: ref(t), date: ymd(t.time), type: 'sent_to_them:' + (t.purpose || 'review'), amount: Math.round(t.egp), to: t.party }); });
+    // other transfers in the same period that might belong to them (not salary, not your own card payments)
+    var salaryRe = new RegExp((state.incomeNames || []).map(function (x) { return x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') || '^$', 'i');
+    data.txs.filter(function (t) { return !counted[t.id] && !t.hidden && t.time >= from && (t.kind === 'acct_in' || t.kind === 'acct_out') && !salaryRe.test(t.party || '') && !t.trailOf; })
+      .slice(0, 120).forEach(function (t) { items.push({ ref: ref(t), date: ymd(t.time), type: t.kind === 'acct_in' ? 'other_money_in' : 'other_money_out', amount: Math.round(t.egp), party: t.party || '' }); });
+    // their apps' charges you did not track, if the shop looks like a tracked app
+    var gams = (l.gam || []).map(function (G) { return { name: G.name, monthly: G.amount, months: G.months, start: G.g.start, payoutTurns: G.sched.filter(function (x) { return x.turn; }).map(function (x) { return x.ym; }), payoutEach: Math.round(G.payout) }; });
+    reviewRefs = refs;
+    return { person: p.name, namesOnTheirTransfers: p.names, trackingFrom: p.from || 'everything', openingBalance: p.opening || 0,
+      trackedApps: Object.keys(state.appOwner || {}).filter(function (k) { return state.appOwner[k] === pid; }), gameya: gams,
+      balanceNow: Math.round(l.balance), owedTotal: Math.round(l.chargesTotal + l.lent), paidTotal: Math.round(l.paid), items: items.sort(function (a, b) { return a.date < b.date ? -1 : 1; }) };
+  }
+  var REVIEW_SYS = 'You check a shared-money ledger in Flosna, a personal finance app in Egypt (amounts in EGP). The user lends their credit card to a person (partner, family or friend) ' +
+    'for some apps/subscriptions, may run a gam\'eya (rotating savings group) for them (monthly installment; on their payout turn the user hands them the pot, sometimes minus that month\'s installment), ' +
+    'and the person pays the user back by bank transfer, often one transfer that covers the gam\'eya installment plus subscriptions. ' +
+    'Find mistakes: payments counted that are probably not from this person or not for this, payments from them that are missing (look at other_money_in for their name or regular amounts), ' +
+    'transfers to them that should be a loan or a gam\'eya payout, duplicates, and months that do not add up. Be careful and only suggest changes you can justify from the data. ' +
+    'Reply with JSON only, no other text: {"summary":"2-4 plain sentences in simple English: is the balance right, and why","suggestions":[{"ref":"i12","action":"remove|paid|charge|lent|payout|gift","reason":"short"}],"questions":["anything you need the user to confirm"]}. ' +
+    'action meanings: remove = stop counting this item; paid = count this money_in as their payment; charge = count this purchase as theirs; lent/payout/gift = label this transfer to them. At most 15 suggestions.';
+  function reviewAsk(pid) {
+    var l = data.peopleMap[pid]; if (!l) return;
+    if (!A || !A.askClaude) { toast('Ask Claude works in the phone app'); return; }
+    if (!A.hasKey()) { toast('Add your Claude API key in Advisor → Ask Claude first'); return; }
+    openSheet('<h2>Review ' + esc(l.person.name) + '\'s balance with Claude</h2><div class="subt">Claude checks every payment, charge and transfer and suggests fixes. You choose which to apply.</div>' +
+      '<div class="notice" style="margin:8px 0"><span>This sends ' + esc(l.person.name) + '\'s items and your other transfers since ' + esc(l.person.from || 'the start') + ' — dates, amounts, names and shops (not the SMS text, not card or account numbers) — to Claude with your own key.</span></div>' +
+      '<div class="btnrow mt"><button class="btn" data-act="reviewSend" data-id="' + pid + '">Review now</button></div>');
+  }
+  function reviewSend(pid) {
+    var payload = reviewData(pid);
+    review = { pid: pid, busy: true };
+    var body = JSON.stringify({ model: state.claudeModel || MODELS[0][0], max_tokens: 2500, system: REVIEW_SYS, messages: [{ role: 'user', content: JSON.stringify(payload) }] });
+    A.askClaude('rv' + Date.now(), body);
+    openSheet('<h2>Claude is reviewing…</h2><div class="subt">This takes up to a minute.</div><div class="empty">⏳</div>');
+  }
+  function reviewResult(res) {
+    var pid = review && review.pid; review = null;
+    var out = null, err = '';
+    try {
+      var j = JSON.parse(res.body);
+      if (res.status !== 200) err = (j.error && j.error.message) || ('Error ' + res.status);
+      else { var txt = (j.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(''); var m = txt.match(/\{[\s\S]*\}/); out = JSON.parse(m ? m[0] : txt); }
+    } catch (e) { err = err || 'Could not read the answer — try again.'; }
+    if (!pid) return;
+    if (err || !out) { openSheet('<h2>Review failed</h2><div class="subt">' + esc(err) + '</div>'); return; }
+    var byId = {}; data.txs.forEach(function (t) { byId[t.id] = t; });
+    var NAMES = { remove: 'Stop counting', paid: 'Count as their payment', charge: 'Count as theirs', lent: 'Mark as money lent', payout: "Mark as gam'eya payout", gift: 'Mark as gift' };
+    var sug = (out.suggestions || []).filter(function (x) { return reviewRefs[x.ref] && byId[reviewRefs[x.ref]] && NAMES[x.action]; });
+    var h = '<h2>Claude\'s review</h2><div class="subt">' + esc(out.summary || '') + '</div>';
+    if (sug.length) {
+      h += '<div class="label" style="font-size:13px;margin:8px 0 4px">Suggested fixes</div><div class="list" style="padding:0 12px">' + sug.map(function (x, i) {
+        var t = byId[reviewRefs[x.ref]];
+        return '<div class="kv" style="align-items:flex-start;padding:10px 0"><span style="flex:1;min-width:0"><b>' + NAMES[x.action] + '</b>: ' + esc(txTitle(t)) + ' <span class="num">' + fmt(t.egp, 0) + '</span><br><span class="muted" style="font-size:12px">' + dshort(t.time) + ' ' + new Date(t.time).getFullYear() + ' · ' + esc(x.reason || '') + '</span></span>' +
+          '<button class="chip" style="padding:4px 10px;font-size:12px;margin-left:8px" data-act="reviewApply" data-tx="' + t.id + '" data-as="' + x.action + '" data-id="' + pid + '">Apply</button></div>';
+      }).join('') + '</div><button class="btn ghost mt" style="width:100%" data-act="reviewApplyAll" data-id="' + pid + '" data-all="' + esc(JSON.stringify(sug.map(function (x) { return [reviewRefs[x.ref], x.action]; }))) + '">Apply all ' + sug.length + '</button>';
+    } else h += '<div class="empty">No changes suggested.</div>';
+    if ((out.questions || []).length) h += '<div class="label" style="font-size:13px;margin:12px 0 4px">Claude asks</div><div class="list" style="padding:8px 14px">' + out.questions.map(function (q) { return '<div style="margin:4px 0">• ' + esc(q) + '</div>'; }).join('') + '</div>';
+    h += '<div class="muted" style="font-size:12px;margin-top:8px">Claude can be wrong — check each fix. You can undo any of them from the month page (✕ or Add).</div><div class="btnrow mt"><button class="btn" data-act="pickDone">Done</button></div>';
+    openSheet(h);
+  }
+  function applyFix(txId, action, pid) {
+    var tx = data.txs.filter(function (x) { return x.id === txId; })[0]; if (!tx) return;
+    var ov = state.overrides[tx.id] = state.overrides[tx.id] || {};
+    if (action === 'remove') { if (tx.kind === 'purchase') ov.owner = 'me'; else if (tx.kind === 'acct_out') ov.purpose = 'gift'; else ov.purpose = 'ignore'; }
+    else if (action === 'charge') ov.owner = pid;
+    else { ov.person = pid; ov.purpose = action; }
   }
   function balanceSheet(pid) {
     var l = data.peopleMap[pid]; if (!l) return;
@@ -806,6 +881,7 @@
     A.askClaude('q' + (++chatSeq), body);
   }
   window.onClaude = function (id, res) {
+    if (String(id).indexOf('rv') === 0) { reviewResult(res); return; }
     chatBusy = false;
     var text = '', err = false;
     try {
@@ -1633,6 +1709,10 @@
       }
       case 'mManualDel': state.manual = state.manual.filter(function (m) { return m.id !== el.dataset.mid; }); save(); data = CT.compute(state, sms); render(); monthSheet(el.dataset.id, +el.dataset.k); return;
       case 'setBalance': balanceSheet(el.dataset.id); break;
+      case 'reviewAsk': reviewAsk(el.dataset.id); break;
+      case 'reviewSend': reviewSend(el.dataset.id); break;
+      case 'reviewApply': applyFix(el.dataset.tx, el.dataset.as, el.dataset.id); save(); data = CT.compute(state, sms); render(); el.textContent = '✓ Done'; el.disabled = true; return;
+      case 'reviewApplyAll': { JSON.parse(el.dataset.all).forEach(function (x) { applyFix(x[0], x[1], el.dataset.id); }); save(); closeSheet(); render(); toast('Applied'); break; }
       case 'balSave': {
         var lb = data.peopleMap[el.dataset.id], want = parseFloat(sh.querySelector('#balv').value);
         if (!lb || isNaN(want)) { toast('Enter a number'); break; }

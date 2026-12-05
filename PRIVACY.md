@@ -11,6 +11,7 @@
 | Export messages | your bank messages, as a text file | wherever you share it |
 | Backup | your Flosna settings (no SMS) | your clipboard |
 | Exchange rates (live rates, and your salary currency) | currency codes only, e.g. `USD`, `EUR` — nothing about you | `api.frankfurter.dev` |
+| Review a shared person's balance with Claude (optional, you tap it) | that person's counted items and your other transfers since the tracking date: dates, amounts, names, shops. **No SMS text, card or account numbers.** | `api.anthropic.com`, using **your** API key |
 | Ask Claude (optional) | a summary: card totals, bills, subscriptions, monthly totals, shared people's balances, and your question. **Never the raw SMS, card numbers or account numbers.** | `api.anthropic.com`, using **your** API key |
 
 Your Anthropic API key is stored only in the app's private storage. It is never included in exports or backups.

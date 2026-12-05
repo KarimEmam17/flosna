@@ -23,7 +23,8 @@ It was built for households where a partner, a parent, a sibling or a friend use
   - their charges on your cards. Everything is yours until you say otherwise: tick the **apps and subscriptions** that are always theirs, add **shop names**, or open **Pick their charges** and tick individual purchases (filter by card, period, or shop). Cards are shared, so a card alone never makes a charge theirs.
   - what they paid you back, matched by the name on their bank transfers.
   - money you lent them.
-  - their balance, a "no payment for 35 days" warning, and their subscriptions.
+  - their balance month by month, the messages behind each month (add or remove items), a "set balance" option, a "no payment for 35 days" warning, and their subscriptions.
+  - **Review with Claude**: Claude checks the person's payments, charges and transfers and suggests fixes you can apply one by one.
 - **Spending.** Your spending is grouped by app or shop. Subscriptions are detected automatically (monthly and yearly). You can filter by Me, Shared or Everyone.
 - **Salary.** Your salary can be in EGP only or linked to a foreign currency (EUR, USD, GBP, SAR or AED) and paid in EGP at the rate of the month before payday or of payday month. You can add a half-month bonus, a performance bonus (each paid in the months you choose) and the annual increase (usually January, June or July in Egypt), and Flosna shows the expected next salary, the next 12 months, and how the exchange rate is moving.
 - **Gam'eya (جمعية).** Track a rotating savings group that is yours or one you run for a partner. Set the monthly installment, number of months, start month and payout turn(s) (two half turns work too). Flosna marks months paid automatically from your transfers to the organizer, shows what's behind and the next payout, and adds a partner's installments to what they owe you.
