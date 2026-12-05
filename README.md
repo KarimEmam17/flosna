@@ -35,6 +35,10 @@ It was built for households where a partner, a parent, a sibling or a friend use
 - **People.** This is a small CRM of everyone you send money to or receive money from.
 - **50 visual styles.** Glassmorphism, neumorphism, brutalism, and more, chosen in Settings.
 
+## How to use it
+
+The step-by-step guide for new users is in [docs/GUIDE.md](docs/GUIDE.md). The app also shows it the first time it opens, and again from *Settings → How to use Flosna*.
+
 ## Banks it reads today
 
 | Bank | Messages |

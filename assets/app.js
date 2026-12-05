@@ -534,6 +534,19 @@
     else if (action === 'charge') ov.owner = pid;
     else { ov.person = pid; ov.purpose = action; }
   }
+  // ----- First-run guide (also in Settings → How to use Flosna) -----
+  function guideSheet() {
+    var step = function (n, t, d, btn) { return '<div class="kv" style="align-items:flex-start;padding:10px 0"><span style="display:flex;gap:12px"><b style="min-width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px">' + n + '</b><span><b>' + t + '</b><br><span class="muted" style="font-size:12.5px">' + d + '</span></span></span>' + (btn || '') + '</div>'; };
+    var b = function (act, label) { return '<button class="chip" style="padding:4px 10px;font-size:12px;margin-left:8px;white-space:nowrap" data-act="' + act + '">' + label + '</button>'; };
+    openSheet('<h2>Welcome to Flosna · فلوسنا</h2><div class="subt">Everything is read and kept on your phone. Set it up once:</div><div class="list" style="padding:0 14px">' +
+      step(1, IOS ? 'Connect your bank messages' : 'Allow SMS', IOS ? 'A Shortcuts automation hands each bank SMS to Flosna.' : 'Flosna reads only bank and payment messages. Cards, limits and bills appear by themselves.', b(IOS ? 'iosHelp' : 'perm', 'Do it')) +
+      step(2, 'Add who uses your card', 'Your partner, family or a friend. Tap the <b>Shared</b> button at the top → <b>+ Add person</b>, with the name their bank transfers show.', b('guideShared', 'Open')) +
+      step(3, 'Choose what is theirs', 'On their page: <b>Tracking from</b> an exact date, their <b>gam\'eya</b>, and <b>+ Track an app</b> for the apps they use (e.g. a subscription). Everything else stays yours.') +
+      step(4, 'Check month by month', 'Tap any month to see the messages behind it, add or remove items, or <b>Set balance</b> if you agreed on a number.') +
+      step(5, 'Optional: let Claude review it', 'Add your own Claude API key (from console.anthropic.com) in Advisor → Ask Claude. Then <b>✨ Review with Claude</b> suggests fixes; you decide what to apply. Each review is a small paid request on your key.', b('guideAdvisor', 'Open')) +
+      step(6, 'Make it yours', 'Settings: your salary and bonuses, money-move apps (Fawry, wallets), payment reminders, other banks\' message formats, and 50 looks.') +
+      '</div><div class="btnrow mt"><button class="btn" data-act="guideDone">Start</button></div>');
+  }
   function balanceSheet(pid) {
     var l = data.peopleMap[pid]; if (!l) return;
     openSheet('<h2>Set ' + esc(l.person.name) + '\'s balance</h2><div class="subt">If you know the real number, set it. Flosna adds one “balance set by you” line today so the total matches; later messages keep counting from there.</div>' +
@@ -1332,6 +1345,7 @@
       (A && A.canNotify && !A.canNotify() ? '<div class="notice" style="margin-top:8px"><span>Notifications are blocked for Flosna.</span><button class="btn small ghost" data-act="notifyAsk">Allow</button></div>' : '') +
       '<div class="muted" style="font-size:12.5px;margin-top:8px">' + (nc.on ? (up.length ? 'Next: <b>' + esc(up[0].title) + '</b> · ' + dlong(up[0].at) + ' ' + hm(up[0].at) + ' (' + up.length + ' planned)' : 'Nothing due soon.') : 'Off') + '</div>' +
       (A && A.testNotify ? '<button class="btn small ghost mt" data-act="notifyTest">Send a test notification</button>' : '') + '</div>';
+    h += '<button class="btn ghost" style="width:100%;margin:6px 0 4px" data-act="guide">📖 How to use Flosna</button>';
     h += '<div class="section-title">Money trail</div><div class="list" style="padding:4px 14px 10px"><label class="kv" style="cursor:pointer"><span>Track where moved money goes<br><span class="muted" style="font-size:12px">Follows Fawry / wallet cash-outs to the card or account deposits made in the next 3 days. Shown under Spending → Where the money went.</span></span><input type="checkbox" style="width:auto" data-act="trailToggle" ' + (state.trackTrail !== false ? 'checked' : '') + '></label></div>';
     h += '<div class="section-title">Money-move apps <button data-act="toolEdit">+ Add app</button></div><div class="muted" style="font-size:12.5px;margin:-4px 2px 8px">Card charges to these apps move money (cash out, pay another card) — they are not counted as spending.</div><div class="list" style="padding:4px 14px">' +
       myTools().map(function (t, i) { return '<div class="kv"><label style="display:flex;gap:10px;align-items:center;flex:1"><input type="checkbox" style="width:auto" data-act="toolToggle" data-i="' + i + '" ' + (t.on ? 'checked' : '') + '><span>' + esc(t.name) + '<br><span class="muted" style="font-size:11.5px">' + esc((t.match || []).join(', ')) + '</span></span></label><span style="display:flex;gap:6px;align-items:center"><input type="number" inputmode="decimal" style="width:64px;padding:6px 8px" data-set="toolFee:' + i + '" value="' + esc(t.fee) + '"><span class="muted">%</span><button class="muted" data-act="toolEdit" data-i="' + i + '">✎</button></span></div>'; }).join('') + '</div>';
@@ -1710,6 +1724,10 @@
       case 'mManualDel': state.manual = state.manual.filter(function (m) { return m.id !== el.dataset.mid; }); save(); data = CT.compute(state, sms); render(); monthSheet(el.dataset.id, +el.dataset.k); return;
       case 'setBalance': balanceSheet(el.dataset.id); break;
       case 'reviewAsk': reviewAsk(el.dataset.id); break;
+      case 'guide': guideSheet(); break;
+      case 'guideDone': state.onboarded = true; save(); closeSheet(); break;
+      case 'guideShared': state.onboarded = true; save(); closeSheet(true); tab = 'shared'; sharedId = null; gamId = null; render(); break;
+      case 'guideAdvisor': state.onboarded = true; save(); closeSheet(true); tab = 'advisor'; render(); break;
       case 'reviewSend': reviewSend(el.dataset.id); break;
       case 'reviewApply': applyFix(el.dataset.tx, el.dataset.as, el.dataset.id); save(); data = CT.compute(state, sms); render(); el.textContent = '✓ Done'; el.disabled = true; return;
       case 'reviewApplyAll': { JSON.parse(el.dataset.all).forEach(function (x) { applyFix(x[0], x[1], el.dataset.id); }); save(); closeSheet(); render(); toast('Applied'); break; }
@@ -1999,6 +2017,7 @@
   }
   render();
   readSms(false);
+  if (!state.onboarded) setTimeout(guideSheet, 700);
   loadRates(false);
   setInterval(function () { loadRates(false); }, 30 * 60000);
 })();
