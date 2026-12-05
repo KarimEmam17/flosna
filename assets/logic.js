@@ -789,7 +789,7 @@
       var from = parseYmd(l.person.from);
       if (from && parseYmd(m.date) < from) return;
       l.manual.push(m);
-      if (m.kind === 'charge') l.chargesTotal += m.amount;
+      if (m.kind === 'charge' || m.kind === 'adjust') l.chargesTotal += m.amount;   // adjust: balance you set by hand (can be negative)
       else if (m.kind === 'lent') l.lent += m.amount;
       else if (m.kind === 'payment') l.paid += m.amount;
     });

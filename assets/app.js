@@ -285,7 +285,7 @@
   function viewPerson(id) {
     var l = data.peopleMap[id], p = l.person, owes = l.balance >= 0;
     var h = '<button class="chip" data-act="closePerson" style="margin-bottom:12px">‹ All shared people</button>';
-    h += '<div class="hero"><div style="display:flex;justify-content:space-between;align-items:center"><div class="label">' + esc(p.name) + (owes ? ' owes you' : ' — you owe') + '</div><button class="muted" style="font-size:13px" data-act="personEdit" data-id="' + p.id + '">Edit</button></div>' +
+    h += '<div class="hero"><div style="display:flex;justify-content:space-between;align-items:center"><div class="label">' + esc(p.name) + (owes ? ' owes you' : ' — you owe') + '</div><span style="display:flex;gap:14px"><button class="muted" style="font-size:13px" data-act="setBalance" data-id="' + p.id + '">Set balance</button><button class="muted" style="font-size:13px" data-act="personEdit" data-id="' + p.id + '">Edit</button></span></div>' +
       '<div class="big num" style="color:' + (owes ? 'var(--aly)' : 'var(--good)') + '">' + money(Math.abs(l.balance)) + '</div>' +
       '<div class="sub">Charges on your cards + money you lent − what they paid back' + (p.from ? ' · since ' + dlong(CT.parseYmd(p.from)) : '') + (p.opening ? ' · opening ' + fmt(p.opening) : '') + '</div>' +
       '<div class="stats"><div class="stat"><div class="l">Charges + lent</div><div class="v num">' + money(l.chargesTotal + l.lent, 'EGP', 0) + '</div></div><div class="stat"><div class="l">Paid back</div><div class="v num" style="color:var(--good)">' + money(l.paid, 'EGP', 0) + '</div></div></div></div>';
@@ -369,10 +369,11 @@
   function personMonths(l) {
     var p = l.person, from = CT.parseYmd(p.from), M = {}, mk = function (t) { var d = new Date(t); return d.getFullYear() * 12 + d.getMonth(); };
     var add = function (t, k, v) { var m = mk(t); M[m] = M[m] || { owed: 0, paid: 0, gam: 0 }; M[m][k] += v; };
+    var fromOk = function (t) { return !from || t >= from; };
     l.charges.forEach(function (t) { add(t.time, 'owed', t.egp); });
     l.sent.forEach(function (t) { if (t.purpose === 'lent' && !t.beforeFrom && !t.hidden) add(t.time, 'owed', t.egp); });
     l.payments.forEach(function (t) { if ((t.purpose === 'paid' || t.purpose === 'card') && !t.hidden) add(t.time, 'paid', t.egp); });
-    l.manual.forEach(function (m) { var t = CT.parseYmd(m.date); add(t, m.kind === 'payment' ? 'paid' : 'owed', m.amount); });
+    l.manual.forEach(function (m) { var t = CT.parseYmd(m.date); if (fromOk(t)) add(t, m.kind === 'payment' ? 'paid' : 'owed', m.amount); });
     (l.gam || []).forEach(function (G) { G.sched.forEach(function (x) { if (x.past && (!from || x.time >= from)) { add(x.time, 'owed', G.amount); add(x.time, 'gam', G.amount); } if (x.netted && (!from || x.time >= from)) add(x.time, 'paid', x.netted); }); });
     var keys = Object.keys(M).map(Number).sort(function (a, b) { return a - b; });
     if (!keys.length) return '';
@@ -387,8 +388,8 @@
     var bal = Number(p.opening || 0), rows = [];
     keys.forEach(function (k) { if (from && new Date(Math.floor(k / 12), k % 12 + 1, 1).getTime() <= from) return; bal += M[k].owed - M[k].paid; rows.push({ k: k, m: M[k], bal: bal }); });
     h += '<div class="section-title">Month by month</div><div class="list" style="padding:4px 10px"><table class="months"><tr><th>Month</th><th>Owed</th><th>Paid</th><th>Balance</th></tr>' +
-      rows.slice(-12).reverse().map(function (r) { var d = new Date(Math.floor(r.k / 12), r.k % 12, 1); return '<tr><td>' + MON[d.getMonth()] + ' ' + String(d.getFullYear()).slice(2) + '</td><td class="num">' + fmt(r.m.owed, 0) + (r.m.gam ? '<br><span class="muted" style="font-size:11px">incl. gam\'eya ' + fmt(r.m.gam, 0) + '</span>' : '') + '</td><td class="num" style="color:var(--good)">' + fmt(r.m.paid, 0) + '</td><td class="num">' + (r.bal >= 0 ? '' : '−') + fmt(Math.abs(r.bal), 0) + '</td></tr>'; }).join('') +
-      '</table><div class="muted" style="font-size:12px;margin:6px 2px">Owed = tracked apps + gam\'eya installments + money you lent. Balance above 0 = they owe you.</div></div>';
+      rows.slice(-12).reverse().map(function (r) { var d = new Date(Math.floor(r.k / 12), r.k % 12, 1); return '<tr data-act="monthOpen" data-id="' + p.id + '" data-k="' + r.k + '" style="cursor:pointer"><td>' + MON[d.getMonth()] + ' ' + String(d.getFullYear()).slice(2) + '</td><td class="num">' + fmt(r.m.owed, 0) + (r.m.gam ? '<br><span class="muted" style="font-size:11px">incl. gam\'eya ' + fmt(r.m.gam, 0) + '</span>' : '') + '</td><td class="num" style="color:var(--good)">' + fmt(r.m.paid, 0) + '</td><td class="num">' + (r.bal >= 0 ? '' : '−') + fmt(Math.abs(r.bal), 0) + '</td></tr>'; }).join('') +
+      '</table><div class="muted" style="font-size:12px;margin:6px 2px">Tap a month to see every message behind it, and add or remove items. Owed = tracked apps + gam\'eya installments + money you lent. Balance above 0 = they owe you.</div></div>';
     return h;
   }
   // ----- Money trail: cash-outs (Fawry, wallets) and where the cash landed -----
@@ -414,6 +415,57 @@
       (cand.length ? cand.map(function (t) { var d = inS[t.id]; return '<label class="kv" style="cursor:pointer"><span>' + esc(destName(t)) + '<br><span class="muted" style="font-size:12px">' + dshort(t.time) + ' ' + hm(t.time) + (d && d.part ? ' · ' + fmt(d.amount, 0) + ' of it from here' : '') + (t.trailOf && t.trailOf !== S.id ? ' · linked to another cash-out' : '') + '</span></span><span style="display:flex;gap:10px;align-items:center"><b class="num">' + fmt(t.egp, 0) + '</b><input type="checkbox" style="width:auto" data-trail="' + t.id + '"' + (d ? ' checked' : '') + '></span></label>'; }).join('') : '<div class="empty">Nothing came in.</div>') + '</div>';
     h += '<div class="btnrow mt"><button class="btn" data-act="trailSave" data-id="' + S.id + '">Save</button>' + (S.manual ? '<button class="btn ghost" data-act="trailAuto" data-id="' + S.id + '">Back to automatic</button>' : '') + '</div>';
     openSheet(h);
+  }
+  // ----- One month for one person: every message behind the numbers, add or remove items -----
+  var monthQ = '';
+  function monthSheet(pid, k) {
+    var l = data.peopleMap[pid]; if (!l) return;
+    var p = l.person, ms = new Date(Math.floor(k / 12), k % 12, 1).getTime(), me = new Date(Math.floor(k / 12), k % 12 + 1, 1).getTime();
+    var inM = function (t) { return t >= ms && t < me; }, nm = esc(p.name);
+    var row = function (title, sub, amt, btn, raw, cls) {
+      return '<div class="kv" style="align-items:flex-start;padding:9px 0"><span style="min-width:0;flex:1"><span style="display:block">' + title + '</span><span class="muted" style="font-size:12px">' + sub + '</span>' +
+        (raw ? '<details style="margin-top:4px"><summary class="muted" style="font-size:12px;cursor:pointer">Message</summary><div class="raw" style="font-size:12px">' + esc(raw) + '</div></details>' : '') + '</span>' +
+        '<span style="display:flex;gap:8px;align-items:center;margin-left:8px"><b class="num ' + (cls || '') + '">' + amt + '</b>' + (btn || '') + '</span></div>';
+    };
+    var bx = function (act, id, label, extra) { return '<button class="chip" style="padding:4px 10px;font-size:12px" data-act="' + act + '" data-tx="' + id + '" data-id="' + pid + '" data-k="' + k + '"' + (extra || '') + '>' + label + '</button>'; };
+    var owed = 0, paid = 0, ho = '', hp = '';
+    l.charges.filter(function (t) { return inM(t.time); }).forEach(function (t) { owed += t.egp; ho += row(esc(txTitle(t)), dshort(t.time) + ' · ' + esc(t.bank) + ' •' + esc(t.last4) + ' · ' + (t.autoOwner ? 'tracked app' : 'picked by you'), fmt(t.egp, 0), bx('mRemove', t.id, '✕'), t.raw); });
+    l.sent.filter(function (t) { return inM(t.time) && t.purpose === 'lent'; }).forEach(function (t) { owed += t.egp; ho += row('Money you lent', dshort(t.time) + ' · to ' + esc(t.party || ''), fmt(t.egp, 0), bx('mRemove', t.id, '✕'), t.raw); });
+    (l.gam || []).forEach(function (G) { G.sched.forEach(function (x) { if (inM(x.time) && x.past) { owed += G.amount; ho += row(esc(G.name) + ' installment', 'month ' + x.i + ' of ' + G.months, fmt(G.amount, 0), '<button class="chip" style="padding:4px 10px;font-size:12px" data-act="openGam" data-id="' + G.id + '">Open</button>'); } if (inM(x.time) && x.netted) { paid += x.netted; hp += row('Kept from their gam\'eya payout', 'counts as this month\'s installment', fmt(x.netted, 0), '', '', 'plus'); } }); });
+    l.manual.filter(function (m) { return inM(CT.parseYmd(m.date)); }).forEach(function (m) {
+      var r = row(esc(m.note || ({ payment: 'Paid you', lent: 'Lent', charge: 'Charge', adjust: 'Balance set by you' })[m.kind]), dshort(CT.parseYmd(m.date)) + ' · added by hand', fmt(m.amount, 0), '<button class="chip" style="padding:4px 10px;font-size:12px" data-act="mManualDel" data-mid="' + m.id + '" data-id="' + pid + '" data-k="' + k + '">✕</button>', '', m.kind === 'payment' ? 'plus' : '');
+      if (m.kind === 'payment') { paid += m.amount; hp += r; } else { owed += m.amount; ho += r; }
+    });
+    l.payments.filter(function (t) { return inM(t.time) && (t.purpose === 'paid' || t.purpose === 'card'); }).forEach(function (t) { paid += t.egp; hp += row(esc(t.party || 'Payment'), dshort(t.time) + ' ' + hm(t.time) + ' · ' + esc(bankTitle(t.bank)) + (t.via ? ' · ' + esc(t.via) : ''), fmt(t.egp, 0), bx('mRemove', t.id, '✕'), t.raw, 'plus'); });
+    // messages this month that are not counted: add them
+    var counted = {}; l.charges.concat(l.payments, l.sent).forEach(function (t) { if (t.purpose !== 'review' && t.purpose !== 'gift' && t.purpose !== 'ignore') counted[t.id] = 1; });
+    var others = data.txs.filter(function (t) { return inM(t.time) && !t.hidden && !counted[t.id] && !t.isMove && (t.kind === 'purchase' || t.kind === 'acct_in' || t.kind === 'acct_out' || t.kind === 'card_payment'); })
+      .filter(function (t) { return !monthQ || (txTitle(t) + ' ' + (t.party || '') + ' ' + (t.merchant || '')).toLowerCase().indexOf(monthQ) >= 0; })
+      .sort(function (a, b) { return (b.person === pid) - (a.person === pid) || b.time - a.time; });
+    var ha = others.slice(0, 60).map(function (t) {
+      var btns = t.kind === 'purchase' ? bx('mAdd', t.id, 'Theirs', ' data-as="charge"') : t.kind === 'acct_out' ? bx('mAdd', t.id, 'Lent', ' data-as="lent"') + bx('mAdd', t.id, 'Payout', ' data-as="payout"') : bx('mAdd', t.id, 'Paid me', ' data-as="paid"');
+      var what = t.kind === 'purchase' ? 'purchase · ' + esc(t.bank) + ' •' + esc(t.last4) : t.kind === 'acct_out' ? 'you sent' + (t.party ? ' to ' + esc(t.party) : '') : 'came in' + (t.party ? ' from ' + esc(t.party) : '');
+      return row(esc(txTitle(t)), dshort(t.time) + ' · ' + what + (t.person === pid ? ' · <span style="color:var(--warn)">' + esc(PURPOSE[t.purpose] || 'not counted') + '</span>' : ''), fmt(t.egp, 0), btns, t.raw);
+    }).join('');
+    var d = new Date(ms), before = 0;
+    var h = '<h2>' + nm + ' · ' + MON[d.getMonth()] + ' ' + d.getFullYear() + '</h2><div class="subt">Owed <b class="num">' + fmt(owed, 0) + '</b> · paid <b class="num" style="color:var(--good)">' + fmt(paid, 0) + '</b> · this month ' + (owed - paid >= 0 ? nm + ' owes ' : 'you owe ') + '<b class="num">' + fmt(Math.abs(owed - paid), 0) + '</b></div>';
+    h += '<div class="label" style="font-size:13px;margin:6px 0 2px">What ' + nm + ' owed</div><div class="list" style="padding:0 12px">' + (ho || '<div class="empty">Nothing</div>') + '</div>';
+    h += '<div class="label" style="font-size:13px;margin:12px 0 2px">What ' + nm + ' paid</div><div class="list" style="padding:0 12px">' + (hp || '<div class="empty">Nothing</div>') + '</div>';
+    h += '<div class="label" style="font-size:13px;margin:12px 0 4px">Add from this month\'s messages</div><input id="monthq" data-id="' + pid + '" data-k="' + k + '" placeholder="Search name or shop" value="' + esc(monthQ) + '" style="margin-bottom:6px">' +
+      '<div class="list" id="monthadd" style="padding:0 12px;max-height:380px;overflow:auto">' + (ha || '<div class="empty">No other messages</div>') + '</div>';
+    h += '<div class="btnrow mt"><button class="btn" data-act="pickDone">Done</button></div>';
+    var scrollTop = sheetOpen ? sheetOpen.sh.scrollTop : 0, reopen = sheetOpen && sheetOpen.monthKey === pid + ':' + k;
+    openSheet(h);
+    sheetOpen.monthKey = pid + ':' + k;
+    if (reopen) { sheetOpen.sh.scrollTop = scrollTop; sheetOpen.sh.classList.add('show'); sheetOpen.scrim.classList.add('show'); }
+  }
+  function balanceSheet(pid) {
+    var l = data.peopleMap[pid]; if (!l) return;
+    openSheet('<h2>Set ' + esc(l.person.name) + '\'s balance</h2><div class="subt">If you know the real number, set it. Flosna adds one “balance set by you” line today so the total matches; later messages keep counting from there.</div>' +
+      '<div class="kv"><span>Flosna\'s balance now</span><b class="num">' + (l.balance >= 0 ? esc(l.person.name) + ' owes ' : 'you owe ') + fmt(Math.abs(l.balance), 2) + '</b></div>' +
+      field('Right now, ' + esc(l.person.name) + ' owes you (use minus if you owe them)', '<input id="balv" type="number" inputmode="decimal" value="' + Math.round(l.balance * 100) / 100 + '">') +
+      field('Note (optional)', '<input id="baln" placeholder="e.g. agreed on WhatsApp">') +
+      '<div class="btnrow mt"><button class="btn" data-act="balSave" data-id="' + pid + '">Save</button></div>');
   }
   function personEditSheet(id) {
     var p = id ? (state.people.filter(function (x) { return x.id === id; })[0] || {}) : { name: '', names: [], rules: [], from: '', opening: 0, payLag: false };
@@ -508,7 +560,7 @@
   function manualRow(m) {
     var plus = m.kind === 'payment';
     var nm = personName(m.person);
-    var label = m.kind === 'payment' ? nm + ' paid you' : m.kind === 'lent' ? 'Lent to ' + nm : 'Charge for ' + nm;
+    var label = m.kind === 'payment' ? nm + ' paid you' : m.kind === 'lent' ? 'Lent to ' + nm : m.kind === 'adjust' ? 'Balance set by you' : 'Charge for ' + nm;
     return '<button class="item" data-act="manual" data-id="' + m.id + '"><div class="ic aly">✎</div><div class="mid"><div class="t">' + esc(m.note || label) + '</div><div class="s"><span>' + label + '</span><span>' + dshort(CT.parseYmd(m.date)) + '</span><span class="pill">Manual</span></div></div><div class="amt num ' + (plus ? 'plus' : '') + '">' + (plus ? '+' : '') + fmt(m.amount) + '</div></button>';
   }
   function viewActivity() {
@@ -1395,7 +1447,7 @@
   function manualSheet(kind, existing, person) {
     var m = existing || { kind: kind, amount: '', date: ymd(Date.now()), note: '', person: person };
     var nm = personName(m.person);
-    var title = { payment: nm + ' paid me', charge: 'Charge for ' + nm, lent: 'Money I lent ' + nm }[m.kind];
+    var title = { payment: nm + ' paid me', charge: 'Charge for ' + nm, lent: 'Money I lent ' + nm, adjust: 'Balance change for ' + nm }[m.kind];
     var h = '<h2>' + title + '</h2><div class="subt">For things that are not in the SMS (cash, other cards…)</div>';
     h += field('Amount (EGP)', '<input id="mamount" type="number" inputmode="decimal" value="' + (m.amount || '') + '">');
     h += field('Date', '<input id="mdate" type="date" value="' + m.date + '">');
@@ -1565,6 +1617,29 @@
       case 'pickCharges': pick.q = ''; pickSheet(el.dataset.id); break;
       case 'trackApps': trackSheet(el.dataset.id); break;
       case 'trailOpen': trailSheet(el.dataset.id); break;
+      case 'monthOpen': monthQ = ''; monthSheet(el.dataset.id, +el.dataset.k); break;
+      case 'mRemove': case 'mAdd': {
+        var tx = data.txs.filter(function (x) { return x.id === el.dataset.tx; })[0]; if (!tx) break;
+        var ov = state.overrides[tx.id] = state.overrides[tx.id] || {};
+        if (el.dataset.act === 'mRemove') {
+          if (tx.kind === 'purchase') ov.owner = 'me';
+          else if (tx.kind === 'acct_out') ov.purpose = 'gift';
+          else ov.purpose = 'ignore';
+        } else {
+          if (tx.kind === 'purchase') ov.owner = el.dataset.id;
+          else { ov.person = el.dataset.id; ov.purpose = el.dataset.as; }
+        }
+        save(); data = CT.compute(state, sms); render(); monthSheet(el.dataset.id, +el.dataset.k); return;
+      }
+      case 'mManualDel': state.manual = state.manual.filter(function (m) { return m.id !== el.dataset.mid; }); save(); data = CT.compute(state, sms); render(); monthSheet(el.dataset.id, +el.dataset.k); return;
+      case 'setBalance': balanceSheet(el.dataset.id); break;
+      case 'balSave': {
+        var lb = data.peopleMap[el.dataset.id], want = parseFloat(sh.querySelector('#balv').value);
+        if (!lb || isNaN(want)) { toast('Enter a number'); break; }
+        var diff = Math.round((want - lb.balance) * 100) / 100;
+        if (Math.abs(diff) >= 0.01) state.manual.push({ id: 'm' + Date.now().toString(36), kind: 'adjust', person: el.dataset.id, amount: diff, date: ymd(Date.now()), note: sh.querySelector('#baln').value.trim() || 'Balance set by you' });
+        save(); closeSheet(); render(); toast('Balance set'); break;
+      }
       case 'trailSave': { state.moveLinks = state.moveLinks || {}; state.moveLinks[el.dataset.id] = [].slice.call(sh.querySelectorAll('input[data-trail]')).filter(function (i) { return i.checked; }).map(function (i) { return i.getAttribute('data-trail'); }); save(); closeSheet(); render(); toast('Saved'); break; }
       case 'trailAuto': if (state.moveLinks) delete state.moveLinks[el.dataset.id]; save(); closeSheet(); render(); break;
       case 'trailToggle': state.trackTrail = el.checked; save(); render(); return;
@@ -1761,6 +1836,7 @@
     if (e.key === 'Enter' && e.target.id === 'askIn' && e.target.value.trim()) askClaude(e.target.value.trim());
   });
   document.addEventListener('input', function (e) {
+    if (e.target.id === 'monthq') { monthQ = e.target.value.toLowerCase(); var pidm = e.target.dataset.id, km = +e.target.dataset.k, pos = e.target.selectionStart; monthSheet(pidm, km); var q2 = document.querySelector('#monthq'); if (q2) { q2.focus(); try { q2.setSelectionRange(pos, pos); } catch (x) {} } return; }
     if (e.target.id === 'pickq') { pick.q = e.target.value.toLowerCase(); refreshPick(e.target.dataset.id); return; }
     if (e.target.id === 'pfilter') { var q = e.target.value.toLowerCase(); document.querySelectorAll('#papps [data-name]').forEach(function (r) { r.style.display = r.dataset.name.indexOf(q) >= 0 ? '' : 'none'; }); return; }
     if (e.target.id === 'psearch') {
