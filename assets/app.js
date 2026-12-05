@@ -148,7 +148,7 @@
       if (nx) push('gam:' + G.id + ':' + nx.ym, nx.time, function (k) { return k === 0 ? G.name + ' installment due today' : k < 0 ? 'Pay ' + G.name : G.name + ' installment ' + when(k); },
         function () { return 'EGP ' + fmt(G.amount, 0) + ' for month ' + nx.i + ' of ' + G.months + '.'; });
       var tn = G.nextTurn;
-      if (tn && tn.time > now) out.push({ id: 'gamturn:' + G.id + ':' + tn.ym, at: at(tn.time, 0), title: G.name + ' payout this month', text: 'Your turn: EGP ' + fmt(tn.payout, 0) + '.' });
+      if (tn && tn.time > now) out.push({ id: 'gamturn:' + G.id + ':' + tn.ym, at: at(tn.time, 0), title: G.name + ' payout this month', text: 'Your turn: EGP ' + fmt(tn.handed || tn.payout, 0) + (tn.covered ? ' (the ' + fmt(G.amount, 0) + ' installment comes out of it).' : '.') });
     });
     if (cfg.subs) data.subs.forEach(function (x) {
       if (!x.active || x.owner !== 'me' || !x.next) return;
@@ -377,7 +377,7 @@
     l.payments.forEach(function (t) { if ((t.purpose === 'paid' || t.purpose === 'card') && !t.hidden) add(t.time, 'paid', t.egp); });
     l.manual.forEach(function (m) { var t = CT.parseYmd(m.date); if (fromOk(t)) add(t, m.kind === 'payment' ? 'paid' : 'owed', m.amount); });
     (l.plans || []).forEach(function (P) { P.sched.forEach(function (x) { if (x.past && (!from || x.time >= from)) { add(x.time, 'owed', P.amount); add(x.time, 'plan', P.amount); } }); });
-    (l.gam || []).forEach(function (G) { G.sched.forEach(function (x) { if (x.past && (!from || x.time >= from)) { add(x.time, 'owed', G.amount); add(x.time, 'gam', G.amount); } if (x.netted && (!from || x.time >= from)) add(x.time, 'paid', x.netted); }); });
+    (l.gam || []).forEach(function (G) { G.sched.forEach(function (x) { if (x.past && !x.covered && (!from || x.time >= from)) { add(x.time, 'owed', G.amount); add(x.time, 'gam', G.amount); } if (x.netted && (!from || x.time >= from)) add(x.time, 'paid', x.netted); }); });
     var keys = Object.keys(M).map(Number).sort(function (a, b) { return a - b; });
     if (!keys.length) return '';
     var h = '';
@@ -435,7 +435,7 @@
     l.charges.filter(function (t) { return inM(t.time); }).forEach(function (t) { owed += t.egp; ho += row(esc(txTitle(t)), dshort(t.time) + ' · ' + esc(t.bank) + ' •' + esc(t.last4) + ' · ' + (t.autoOwner ? 'tracked app' : 'picked by you'), fmt(t.egp, 0), bx('mRemove', t.id, '✕'), t.raw); });
     l.sent.filter(function (t) { return inM(t.time) && t.purpose === 'lent'; }).forEach(function (t) { owed += t.egp; ho += row('Money you lent', dshort(t.time) + ' · to ' + esc(t.party || ''), fmt(t.egp, 0), bx('mRemove', t.id, '✕'), t.raw); });
     (l.plans || []).forEach(function (P) { P.sched.forEach(function (x) { if (inM(x.time) && x.past) { owed += P.amount; ho += row(esc(P.name) + ' installment', x.i + ' of ' + P.months + ' · installment plan', fmt(P.amount, 0), '<button class="chip" style="padding:4px 10px;font-size:12px" data-act="planEdit" data-id="' + P.id + '">Edit</button>'); } }); });
-    (l.gam || []).forEach(function (G) { G.sched.forEach(function (x) { if (inM(x.time) && x.past) { owed += G.amount; ho += row(esc(G.name) + ' installment', 'month ' + x.i + ' of ' + G.months, fmt(G.amount, 0), '<button class="chip" style="padding:4px 10px;font-size:12px" data-act="openGam" data-id="' + G.id + '">Open</button>'); } if (inM(x.time) && x.netted) { paid += x.netted; hp += row('Kept from their gam\'eya payout', 'counts as this month\'s installment', fmt(x.netted, 0), '', '', 'plus'); } }); });
+    (l.gam || []).forEach(function (G) { G.sched.forEach(function (x) { if (inM(x.time) && x.past && x.covered) ho += row(esc(G.name) + ' — their payout month', 'no installment: it comes out of the payout (' + fmt(x.payout, 0) + ' − ' + fmt(G.amount, 0) + ' = ' + fmt(x.handed, 0) + ')', '0', ''); if (inM(x.time) && x.past && !x.covered) { owed += G.amount; ho += row(esc(G.name) + ' installment', 'month ' + x.i + ' of ' + G.months, fmt(G.amount, 0), '<button class="chip" style="padding:4px 10px;font-size:12px" data-act="openGam" data-id="' + G.id + '">Open</button>'); } if (inM(x.time) && x.netted) { paid += x.netted; hp += row('Kept from their gam\'eya payout', 'counts as this month\'s installment', fmt(x.netted, 0), '', '', 'plus'); } }); });
     l.manual.filter(function (m) { return inM(CT.parseYmd(m.date)); }).forEach(function (m) {
       var r = row(esc(m.note || ({ payment: 'Paid you', lent: 'Lent', charge: 'Charge', adjust: 'Balance set by you' })[m.kind]), dshort(CT.parseYmd(m.date)) + ' · added by hand', fmt(m.amount, 0), '<button class="chip" style="padding:4px 10px;font-size:12px" data-act="mManualDel" data-mid="' + m.id + '" data-id="' + pid + '" data-k="' + k + '">✕</button>', '', m.kind === 'payment' ? 'plus' : '');
       if (m.kind === 'payment') { paid += m.amount; hp += r; } else { owed += m.amount; ho += r; }
@@ -613,13 +613,15 @@
     var h = '<button class="chip" data-act="closeGam" style="margin-bottom:12px">‹ Back</button>';
     h += '<div class="hero"><div style="display:flex;justify-content:space-between;align-items:center"><div class="label">' + esc(G.name) + ' · ' + esc(gamOwnerName(G)) + '</div><button class="muted" style="font-size:13px" data-act="gamEdit" data-id="' + G.id + '">Edit</button></div>' +
       '<div class="big num">' + money(G.payout, 'EGP', 0) + '</div><div class="sub">payout per turn · ' + fmt(G.amount, 0) + ' a month for ' + G.months + ' months (total ' + fmt(G.total, 0) + ')</div>' +
-      '<div class="stats"><div class="stat"><div class="l">Paid so far</div><div class="v num">' + money(G.paidSum, 'EGP', 0) + '</div></div><div class="stat"><div class="l">' + (G.behind ? 'Behind' : 'Received') + '</div><div class="v num" style="color:' + (G.behind ? 'var(--bad)' : 'var(--good)') + '">' + money(G.behind || G.gotSum, 'EGP', 0) + '</div></div></div></div>';
+      (G.owner !== 'me' && !G.g.payTo
+        ? '<div class="stats"><div class="stat"><div class="l">Installments due so far</div><div class="v num">' + money(G.dueSum, 'EGP', 0) + '</div></div><div class="stat"><div class="l">Payouts handed over</div><div class="v num" style="color:var(--good)">' + money(G.sched.filter(function (x) { return x.turn && x.got; }).reduce(function (a, x) { return a + x.handed; }, 0), 'EGP', 0) + '</div></div></div></div>'
+        : '<div class="stats"><div class="stat"><div class="l">Paid so far</div><div class="v num">' + money(G.paidSum, 'EGP', 0) + '</div></div><div class="stat"><div class="l">' + (G.behind ? 'Behind' : 'Received') + '</div><div class="v num" style="color:' + (G.behind ? 'var(--bad)' : 'var(--good)') + '">' + money(G.behind || G.gotSum, 'EGP', 0) + '</div></div></div></div>');
     if (G.owner !== 'me') h += '<div class="muted" style="font-size:12.5px;margin:8px 2px">Each installment due is added to what ' + esc(personName(G.owner)) + ' owes you; their transfers to you pay it off.</div>';
     h += '<div class="section-title">Months</div><div class="list">';
     G.sched.forEach(function (x) {
       var d = new Date(x.time);
-      h += '<div class="item"><div class="mid"><div class="t">' + x.i + '. ' + MON[d.getMonth()] + ' ' + d.getFullYear() + '</div><div class="s"><span>' + (x.auto ? 'found transfer ' + dshort(x.auto.time) : x.past ? 'due' : 'upcoming') + '</span>' + (x.turn ? '<span class="pill good">payout ' + fmt(x.payout, 0) + '</span>' : '') + '</div></div>' +
-        '<div style="display:flex;gap:6px"><button class="chip' + (x.paid ? ' on' : '') + '" data-act="gamTick" data-id="' + G.id + '" data-ym="' + x.ym + '" data-f="paid">' + (x.paid ? '✓ paid' : 'paid?') + '</button>' +
+      h += '<div class="item"><div class="mid"><div class="t">' + x.i + '. ' + MON[d.getMonth()] + ' ' + d.getFullYear() + '</div><div class="s"><span>' + (x.auto ? 'found transfer ' + dshort(x.auto.time) : x.past ? 'due' : 'upcoming') + '</span>' + (x.turn ? '<span class="pill good">payout ' + fmt(x.payout, 0) + (x.covered ? ' → ' + fmt(x.handed, 0) + ' after this month\'s ' + fmt(G.amount, 0) : '') + '</span>' : '') + '</div></div>' +
+        '<div style="display:flex;gap:6px">' + (x.covered ? '<span class="pill good" style="align-self:center">from payout</span>' : '<button class="chip' + (x.paid ? ' on' : '') + '" data-act="gamTick" data-id="' + G.id + '" data-ym="' + x.ym + '" data-f="paid">' + (x.paid ? '✓ paid' : 'paid?') + '</button>') +
         (x.turn ? '<button class="chip' + (x.got ? ' on' : '') + '" data-act="gamTick" data-id="' + G.id + '" data-ym="' + x.ym + '" data-f="got">' + (x.got ? '✓ received' : 'received?') + '</button>' : '') + '</div></div>';
     });
     return h + '</div>';
@@ -631,6 +633,7 @@
     h += field('Whose gam\'eya is it?', seg('gown', [['me', 'Mine']].concat(state.people.map(function (p) { return [p.id, p.name]; })), g.owner || 'me'));
     h += '<div class="stats">' + field('Monthly installment (EGP)', '<input id="ga" type="number" inputmode="decimal" value="' + (g.amount || '') + '">') + field('Number of months', '<input id="gm" type="number" value="' + (g.months || 10) + '">') + '</div>';
     h += '<div class="stats">' + field('First month', '<input id="gs" type="month" value="' + esc(g.start || '') + '">') + field('Pay by day', '<input id="gd" type="number" min="1" max="28" value="' + (g.dueDay || 1) + '">') + '</div>';
+    h += '<label style="display:flex;gap:10px;align-items:center;margin:8px 0;font-size:14px"><input type="checkbox" id="gnet" style="width:auto" ' + (g.netTurn !== false ? 'checked' : '') + '> On a payout month, no installment is paid — it comes out of the payout</label>';
     h += field('Payout turn(s) — month numbers, e.g. 5 or 5, 7 for two half turns', '<input id="gt" value="' + esc((g.turns || []).join(', ')) + '" placeholder="e.g. 5">');
     h += field('Name on your transfers to the organizer (optional — ticks months automatically)', '<input id="gp" value="' + esc(g.payTo || '') + '" placeholder="e.g. MOHAMED ALI">');
     h += '<div class="btnrow mt"><button class="btn" data-act="gamSave" data-id="' + (id || '') + '">Save</button>' + (id ? '<button class="btn danger" data-act="gamDel" data-id="' + id + '">Delete</button>' : '') + '</div>';
@@ -1839,7 +1842,7 @@
         var gid = el.dataset.id || ('g' + Date.now().toString(36));
         var oldG = state.gameyas.filter(function (x) { return x.id === gid; })[0] || {};
         var rec = { id: gid, name: sh.querySelector('#gn').value.trim() || "Gam'eya", owner: segVal(sh, 'gown') || 'me', amount: ga, months: Math.max(1, parseInt(sh.querySelector('#gm').value, 10) || 10), start: gs, dueDay: +sh.querySelector('#gd').value || 1,
-          turns: sh.querySelector('#gt').value.split(/[,\s]+/).map(Number).filter(function (x) { return x > 0; }), payTo: sh.querySelector('#gp').value.trim(), ticks: oldG.ticks || {} };
+          turns: sh.querySelector('#gt').value.split(/[,\s]+/).map(Number).filter(function (x) { return x > 0; }), payTo: sh.querySelector('#gp').value.trim(), netTurn: sh.querySelector('#gnet').checked, ticks: oldG.ticks || {} };
         state.gameyas = state.gameyas.filter(function (x) { return x.id !== gid; }).concat([rec]);
         save(); closeSheet(); gamId = gid; tab = 'shared'; render(); toast('Saved'); break;
       }

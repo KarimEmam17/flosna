@@ -738,10 +738,12 @@
           auto = txs.filter(function (t) { return t.kind === 'acct_out' && !t.hidden && t.time >= ms && t.time < me && payRe.test(t.party || '') && t.egp >= amt * 0.95; })[0] || null;
         }
         var isTurn = turns.indexOf(i + 1) >= 0;
-        sched.push({ i: i + 1, ym: ym, time: d.getTime(), due: amt, past: d.getTime() <= nowT, paid: tk.paid != null ? !!tk.paid : !!auto, auto: auto, turn: isTurn, payout: isTurn ? payout : 0, got: !!tk.got });
+        // on a payout month the member doesn't pay: that month's installment is taken out of the payout (unless switched off)
+        var covered = isTurn && g.netTurn !== false;
+        sched.push({ i: i + 1, ym: ym, time: d.getTime(), due: covered ? 0 : amt, past: d.getTime() <= nowT, paid: covered ? true : tk.paid != null ? !!tk.paid : !!auto, auto: auto, turn: isTurn, covered: covered, payout: isTurn ? payout : 0, handed: isTurn ? (covered ? payout - amt : payout) : 0, got: !!tk.got });
       }
-      var paidSum = sched.filter(function (x) { return x.paid; }).length * amt;
-      var dueSum = sched.filter(function (x) { return x.past; }).length * amt;
+      var paidSum = sched.filter(function (x) { return x.paid && !x.covered; }).length * amt;
+      var dueSum = sched.filter(function (x) { return x.past && !x.covered; }).length * amt;
       var gotSum = sched.filter(function (x) { return x.turn && x.got; }).reduce(function (a, x) { return a + x.payout; }, 0);
       var next = sched.filter(function (x) { return !x.past || (!x.paid); })[0] || null;
       var nextTurn = sched.filter(function (x) { return x.turn && !x.got; })[0] || null;
@@ -763,7 +765,8 @@
         if (!cand) return;
         cand.purpose = 'payout'; cand.gamPayout = G.id; G.payoutTxs.push(cand);
         if ((G.g.ticks || {})[x.ym] == null || (G.g.ticks[x.ym] || {}).got == null) x.got = true;
-        if (near(cand.egp, x.payout - G.amount) && !near(cand.egp, x.payout)) { x.netted = G.amount; G.netted += G.amount; }
+        // paying the full pot while the installment is "covered" means they did pay that month's installment separately: nothing to net
+        if (!x.covered && near(cand.egp, x.payout - G.amount) && !near(cand.egp, x.payout)) { x.netted = G.amount; G.netted += G.amount; }
       });
       G.gotSum = G.sched.filter(function (x) { return x.turn && x.got; }).reduce(function (a, x) { return a + x.payout; }, 0);
       G.nextTurn = G.sched.filter(function (x) { return x.turn && !x.got; })[0] || null;
@@ -805,7 +808,7 @@
       var l = lmap[G.owner]; if (!l) return;
       l.gam = (l.gam || []).concat([G]);
       var from = parseYmd(l.person.from);
-      var due = G.sched.filter(function (x) { return x.past && (!from || x.time >= from); }).length * G.amount;
+      var due = G.sched.filter(function (x) { return x.past && !x.covered && (!from || x.time >= from); }).length * G.amount;
       l.gamDue = (l.gamDue || 0) + due;
       l.chargesTotal += due;
       // installments they kept out of their payout count as paid
