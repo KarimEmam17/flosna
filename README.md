@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="96" align="right">
+
 # Flosna · فلوسنا
 
 **Flosna** ("our money") is an Android app that reads your bank SMS messages **on your phone** and turns them into a clear picture of your cards, and of the people who use them.
