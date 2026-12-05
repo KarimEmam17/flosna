@@ -1,0 +1,86 @@
+# Flosna · فلوسنا
+
+**Flosna** ("our money") is an Android app that reads your bank SMS messages **on your phone** and turns them into a clear picture of your cards, and of the people who use them.
+
+It was built for households where a partner, a parent, a sibling or a friend uses your credit card and pays you back later. Flosna keeps a running balance for each of them, so nobody has to keep it in their head.
+
+<p>
+<img src="docs/screenshots/cards.png" width="200">
+<img src="docs/screenshots/person.png" width="200">
+<img src="docs/screenshots/spending.png" width="200">
+<img src="docs/screenshots/advisor.png" width="200">
+</p>
+
+*Screenshots use made-up demo data.*
+
+## What it does
+
+- **Cards.** It shows each credit card's limit, what you owe, and what is available. Bills are worked out per month: what you spend from the 1st to the end of a month is due by the 26th/28th of the next month.
+- **Debit account.** It shows your balance, using the last balance the bank sent you plus the transfers since then.
+- **Shared people.** You can add your partner, family or friends who use your cards. Each person gets:
+  - their charges on your cards. You can assign them automatically by shop name (for example `APPLE.COM`) or by hand.
+  - what they paid you back, matched by the name on their bank transfers.
+  - money you lent them.
+  - their balance, a "no payment for 35 days" warning, and their subscriptions.
+- **Spending.** Your spending is grouped by app or shop. Subscriptions are detected automatically (monthly and yearly). You can filter by Me, Shared or Everyone.
+- **Money moves.** Cash-outs through Fawry and similar services (used to move credit to another card) are tracked separately from spending, along with their fees.
+- **Advisor.** It gives on-device tips (card usage, upcoming bills, subscriptions, a monthly budget) and can **Ask Claude**, using your own Anthropic API key.
+- **People.** This is a small CRM of everyone you send money to or receive money from.
+- **50 visual styles.** Glassmorphism, neumorphism, brutalism, and more, chosen in Settings.
+
+## Banks it reads today
+
+| Bank | Messages |
+|---|---|
+| HSBC Egypt | credit and debit purchases, statements, IPN transfers, card payments, ATM and TT, cashback, declines |
+| Banque Misr | English and Arabic purchases, card deposits, instant transfers (تحويل لحظي), statements |
+| InstaPay | transfers (used to complete the names in bank messages) |
+
+**Another bank?** Go to Settings → *Teach a new message format*. Paste a regular expression with named groups (`amount`, `cur`, `last4`, `merchant`, `party`, `available`, `date`) and test it against a real message, all inside the app. Pull requests that add a built-in parser to `assets/logic.js` are very welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+
+## Privacy
+
+- Your messages are read and processed **only on your phone**. Flosna has no server and no analytics.
+- Backups are off (`allowBackup=false`). Exports happen only when you share them yourself.
+- **Ask Claude** is off until you add your own API key. When you ask a question, the app sends a *summary* (totals, bills, subscriptions, people's balances) to `api.anthropic.com`. It never sends raw SMS. The key is stored only in the app's private storage.
+
+See [PRIVACY.md](PRIVACY.md) for details.
+
+## Try it in a browser
+
+Open `tools/demo.html` in Chrome. It loads the app with made-up demo messages.
+
+## Build the APK
+
+No Gradle or Android Studio needed. On Ubuntu or Debian:
+
+```bash
+sudo apt install aapt apksigner zipalign dalvik-exchange android-sdk-platform-23 default-jdk-headless
+./build.sh            # -> build/Flosna.apk
+```
+
+The first build creates a local signing key in `~/.flosna/`. To sign with your own key, set `FLOSNA_KEYSTORE` and `FLOSNA_KS_PASS`. **Never commit a keystore.**
+
+Every push to GitHub also builds the APK (see the *Actions* tab → latest run → *Artifacts*).
+
+Install it by copying the APK to the phone and opening it. Allow "install unknown apps" and then the SMS permission.
+
+## Project layout
+
+```
+AndroidManifest.xml        app id app.flosna, READ_SMS + INTERNET (Ask Claude only)
+src/app/flosna/            MainActivity.java: WebView + JS bridge (SMS, storage, share, Claude API)
+assets/logic.js            SMS parsers + all calculations (pure JS, testable in Node)
+assets/app.js              UI
+assets/themes.js           the 50 visual styles
+tools/samples.js           made-up demo messages
+```
+
+## License
+
+Flosna is **source-available**, not OSI open source:
+
+- **Free** for personal, family, educational and other non-commercial use, under the [PolyForm Noncommercial License 1.0.0](LICENSE). You may change it and share your changes under the same terms.
+- **Selling it or using it commercially** (a paid app, a paid service, or bundling it in a product you sell) requires a commercial license, with a **3% royalty** on revenue from it. See [COMMERCIAL.md](COMMERCIAL.md).
+
+Flosna is not affiliated with HSBC, Banque Misr, InstaPay, Fawry or Anthropic. Bank names are used only to describe the message formats the app reads. Flosna is not financial advice.

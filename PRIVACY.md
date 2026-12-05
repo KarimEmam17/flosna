@@ -1,0 +1,19 @@
+# Privacy
+
+**What Flosna reads.** Flosna reads SMS messages on your phone. It keeps only messages from banks and payment services it recognises (built-in senders, plus formats you add yourself). It does not read anything else.
+
+**Where data stays.** All parsing and calculations run on the phone. Your settings and labels are kept in the app's private storage. Android backup is disabled. Flosna has no server, no account, no ads and no analytics.
+
+**What can leave the phone, and only when you choose:**
+
+| Feature | What is sent | To |
+|---|---|---|
+| Export messages | your bank messages, as a text file | wherever you share it |
+| Backup | your Flosna settings (no SMS) | your clipboard |
+| Ask Claude (optional) | a summary: card totals, bills, subscriptions, monthly totals, shared people's balances, and your question. **Never the raw SMS, card numbers or account numbers.** | `api.anthropic.com`, using **your** API key |
+
+Your Anthropic API key is stored only in the app's private storage. It is never included in exports or backups.
+
+**Permissions.** `READ_SMS` is used to read bank messages. `INTERNET` is used only for Ask Claude.
+
+If you publish a fork on Google Play, note that SMS permissions require a Play policy declaration ("SMS-based money management").
