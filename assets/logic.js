@@ -324,7 +324,7 @@
       incomeNames: ['TT Payment', 'SALARY', 'PAYROLL', 'راتب'],
       subs: {},             // subscription key -> 'monthly'|'yearly'|'none'
       customParsers: [],    // user-taught SMS formats: {name, bank, kind, regex}
-      rates: { USD: 50, GBP: 65, EUR: 55 },
+      rates: { USD: 50, GBP: 65, EUR: 55, SAR: 13.3, AED: 13.6 },
       theme: 'glass',
       lastSync: 0
     };

@@ -119,7 +119,7 @@
     }, 30);
   }
   window.onSmsPermission = function () { readSms(true); };
-  window.onAppResume = function () { if (state && Date.now() - (state.lastSync || 0) > 60000) readSms(false); };
+  window.onAppResume = function () { if (state && Date.now() - (state.lastSync || 0) > 60000) readSms(false); if (state) loadRates(false); };
 
   // ---------- Payment reminders (phone notifications) ----------
   function notifyCfg() { var n = state.notify || {}; return { on: n.on !== false, days: n.days || [3, 1, 0], hour: n.hour != null ? n.hour : 10, subs: !!n.subs }; }
@@ -290,7 +290,7 @@
       '<div class="sub">Charges on your cards + money you lent − what they paid back' + (p.from ? ' · since ' + dlong(CT.parseYmd(p.from)) : '') + (p.opening ? ' · opening ' + fmt(p.opening) : '') + '</div>' +
       '<div class="stats"><div class="stat"><div class="l">Charges + lent</div><div class="v num">' + money(l.chargesTotal + l.lent, 'EGP', 0) + '</div></div><div class="stat"><div class="l">Paid back</div><div class="v num" style="color:var(--good)">' + money(l.paid, 'EGP', 0) + '</div></div></div></div>';
     if (l.review) h += '<div class="notice"><span>' + l.review + ' transfer(s) to ' + esc(p.name) + ' need a label.</span><button class="btn small ghost" data-act="reviewPerson" data-id="' + p.id + '">Review</button></div>';
-    h += '<div class="btnrow mt"><button class="btn small" data-act="addManual" data-kind="payment" data-person="' + p.id + '">+ Paid me</button><button class="btn small ghost" data-act="addManual" data-kind="charge" data-person="' + p.id + '">+ Charge</button><button class="btn small ghost" data-act="addManual" data-kind="lent" data-person="' + p.id + '">+ Lent</button></div>';
+    h += '<div class="btnrow mt"><button class="btn small" data-act="addManual" data-kind="payment" data-person="' + p.id + '">+ Paid me</button><button class="btn small ghost" data-act="gamEdit" data-owner="' + p.id + '">+ Gam\'eya</button><button class="btn small ghost" data-act="addManual" data-kind="charge" data-person="' + p.id + '">+ Charge</button><button class="btn small ghost" data-act="addManual" data-kind="lent" data-person="' + p.id + '">+ Lent</button></div>';
     if (l.gam && l.gam.length) h += gamSection(l.gam, 'Their gam\'eya');
     var pc = (p.cards || []).map(function (k) { return data.cardMap[k]; }).filter(Boolean);
     if (pc.length) h += '<div class="section-title">Their cards</div><div class="list" style="padding:2px 14px">' + pc.map(function (c) { var sp = l.charges.filter(function (t) { return t.cardKey === c.key; }).reduce(function (a, t) { return a + t.egp; }, 0); return '<div class="kv"><span>' + esc(c.bank) + ' •' + esc(c.last4) + '</span><span class="num">' + money(sp, 'EGP', 0) + ' charged</span></div>'; }).join('') + '</div>';
@@ -373,8 +373,8 @@
     });
     return h + '</div>';
   }
-  function gamSheet(id) {
-    var g = id ? (state.gameyas.filter(function (x) { return x.id === id; })[0] || {}) : { name: "Gam'eya", amount: '', months: 10, start: ymd(Date.now()).slice(0, 7), dueDay: 1, turns: [], owner: 'me', payTo: '' };
+  function gamSheet(id, owner) {
+    var g = id ? (state.gameyas.filter(function (x) { return x.id === id; })[0] || {}) : { name: "Gam'eya", amount: '', months: 10, start: ymd(Date.now()).slice(0, 7), dueDay: 1, turns: [], owner: owner || 'me', payTo: '' };
     var h = '<h2>' + (id ? 'Edit gam\'eya' : 'New gam\'eya') + '</h2><div class="subt">Everyone pays the same amount each month; each month one member takes the whole pot.</div>';
     h += field('Name', '<input id="gn" value="' + esc(g.name || '') + '">');
     h += field('Whose gam\'eya is it?', seg('gown', [['me', 'Mine']].concat(state.people.map(function (p) { return [p.id, p.name]; })), g.owner || 'me'));
@@ -736,7 +736,29 @@
     A.httpGet('fxm', 'https://api.frankfurter.dev/v2/rates?base=' + cfg.cur + '&quotes=EGP&group=month&from=' + ymd(from.getTime()));
     A.httpGet('fxl', 'https://api.frankfurter.dev/v2/rate/' + cfg.cur + '/EGP');
   }
+  // ---------- Live exchange rates (USD, GBP, EUR, SAR, AED → EGP) ----------
+  var RATE_CURS = ['USD', 'EUR', 'GBP', 'SAR', 'AED'], ratesBusy = 0;
+  function ratesAuto() { return state.ratesAuto !== false; }
+  function gotRate(cur, j) {
+    if (j && j.rate > 0) { state.rates[cur] = Math.round(j.rate * 100) / 100; state.ratesTime = Date.now(); state.ratesDate = j.date || ''; }
+  }
+  function loadRates(force) {
+    if (!ratesAuto() || ratesBusy) return;
+    if (!force && Date.now() - (state.ratesTime || 0) < 3 * 3600000) return;
+    ratesBusy = RATE_CURS.length;
+    RATE_CURS.forEach(function (c) {
+      var url = 'https://api.frankfurter.dev/v2/rate/' + c + '/EGP';
+      if (A && A.httpGet) A.httpGet('rate:' + c, url);
+      else if (window.fetch) fetch(url).then(function (r) { return r.text().then(function (t) { window.onHttp('rate:' + c, { status: r.status, body: t }); }); }).catch(function () { window.onHttp('rate:' + c, { status: 0, body: '' }); });
+      else ratesBusy = 0;
+    });
+  }
   window.onHttp = function (id, res) {
+    if (String(id).indexOf('rate:') === 0) {
+      try { gotRate(id.slice(5), JSON.parse(res.body)); } catch (e) {}
+      if (--ratesBusy <= 0) { ratesBusy = 0; save(); render(); }
+      return;
+    }
     try {
       var j = JSON.parse(res.body);
       if (id === 'fxm' && Array.isArray(j)) { j.forEach(function (r) { if (r.rate) state.fx.months[String(r.date).slice(0, 7)] = r.rate; }); state.fx.fetched = Date.now(); }
@@ -1016,6 +1038,7 @@
       field('Model', '<select data-set="claudeModel">' + MODELS.map(function (m) { return '<option value="' + m[0] + '"' + ((state.claudeModel || MODELS[0][0]) === m[0] ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select>') + '</div>';
     h += '<div class="section-title">Shared people <button data-act="goShared">Manage</button></div><div class="list" style="padding:4px 14px">' +
       (state.people.length ? state.people.map(function (p) { return '<div class="kv"><span>' + esc(p.name) + '</span><button class="muted" data-act="personEdit" data-id="' + p.id + '">Edit</button></div>'; }).join('') : '<div class="kv"><span class="muted">Nobody yet</span><button style="color:var(--accent)" data-act="personEdit">+ Add</button></div>') + '</div>';
+    h += gamSection(data.gameyas, "Gam'eya");
     h += '<div class="section-title">Income</div><div class="list" style="padding:4px 14px 14px">' +
       field('Sender names that mean salary / income (comma separated)', '<input data-set="incomeNames" value="' + esc((state.incomeNames || []).join(', ')) + '">') + '</div>';
     h += '<div class="section-title">Teach a new message format <button data-act="parserEdit">+ Add</button></div><div class="list" style="padding:4px 14px">' +
@@ -1031,8 +1054,14 @@
       (A && A.testNotify ? '<button class="btn small ghost mt" data-act="notifyTest">Send a test notification</button>' : '') + '</div>';
     h += '<div class="section-title">Money-move apps <button data-act="toolEdit">+ Add app</button></div><div class="muted" style="font-size:12.5px;margin:-4px 2px 8px">Card charges to these apps move money (cash out, pay another card) — they are not counted as spending.</div><div class="list" style="padding:4px 14px">' +
       myTools().map(function (t, i) { return '<div class="kv"><label style="display:flex;gap:10px;align-items:center;flex:1"><input type="checkbox" style="width:auto" data-act="toolToggle" data-i="' + i + '" ' + (t.on ? 'checked' : '') + '><span>' + esc(t.name) + '<br><span class="muted" style="font-size:11.5px">' + esc((t.match || []).join(', ')) + '</span></span></label><span style="display:flex;gap:6px;align-items:center"><input type="number" inputmode="decimal" style="width:64px;padding:6px 8px" data-set="toolFee:' + i + '" value="' + esc(t.fee) + '"><span class="muted">%</span><button class="muted" data-act="toolEdit" data-i="' + i + '">✎</button></span></div>'; }).join('') + '</div>';
-    h += '<div class="section-title">Exchange rates (only when the limit change can\'t tell)</div><div class="list" style="padding:4px 14px 14px"><div class="stats" style="grid-template-columns:1fr 1fr 1fr">' +
-      ['USD', 'GBP', 'EUR'].map(function (c) { return field(c + ' → EGP', '<input type="number" inputmode="decimal" data-set="rate:' + c + '" value="' + state.rates[c] + '">'); }).join('') + '</div></div>';
+    var auto = ratesAuto();
+    h += '<div class="section-title">Exchange rates <button data-act="ratesRefresh">Refresh</button></div><div class="list" style="padding:4px 14px 14px">' +
+      '<label class="kv" style="cursor:pointer"><span>Update automatically (live rates)</span><input type="checkbox" style="width:auto" data-act="ratesAuto" ' + (auto ? 'checked' : '') + '></label>' +
+      '<div class="stats" style="grid-template-columns:1fr 1fr 1fr">' +
+      RATE_CURS.map(function (c) { return field(c + ' → EGP', '<input type="number" inputmode="decimal" data-set="rate:' + c + '" value="' + (state.rates[c] || '') + '"' + (auto ? ' readonly style="opacity:.75"' : '') + '>'); }).join('') + '</div>' +
+      '<div class="muted" style="font-size:12px">' + (auto ? (state.ratesTime ? 'Updated ' + dlong(state.ratesTime) + ' ' + hm(state.ratesTime) + (state.ratesDate ? ' · market rate of ' + esc(state.ratesDate) : '') : 'Not loaded yet — tap Refresh.') + ' Refreshes every 3 hours while the app is open.' : 'Typed by you. Turn on “Update automatically” for live rates.') +
+      ' Used for foreign purchases when the change in your card limit can\'t tell the exact EGP amount.</div></div>';
+
     h += '<div class="section-title">Messages</div><div class="list" style="padding:14px"><div class="btnrow"><button class="btn ghost small" data-act="paste">Add messages by paste</button><button class="btn ghost small" data-act="unknown">Not understood (' + data.unknown.length + ')</button></div><button class="btn small mt" style="width:100%" data-act="export">Export all messages (share to WhatsApp / Claude)</button>' +
       (state.pasted.length ? '<div class="muted mt" style="font-size:13px">' + state.pasted.length + ' pasted messages saved. <button style="color:var(--bad)" data-act="clearPasted">Remove them</button></div>' : '') + '</div>';
     h += '<div class="section-title">Backup</div><div class="list" style="padding:14px"><div class="muted" style="font-size:13px;margin-bottom:10px">Your labels, limits and gam\'eya ticks are saved only on this phone. Only “Ask Claude” uses the internet, and only when you ask.</div><div class="btnrow"><button class="btn ghost small" data-act="backup">Share backup</button><button class="btn ghost small" data-act="restore">Restore from clipboard</button></div></div>';
@@ -1338,6 +1367,8 @@
         save(); render(); toast(tg ? 'Now ' + tg.name + '\'s' : 'Now yours'); break;
       }
       case 'salaryEdit': salarySheet(); break;
+      case 'ratesAuto': state.ratesAuto = el.checked; save(); if (el.checked) loadRates(true); render(); return;
+      case 'ratesRefresh': state.ratesAuto = true; loadRates(true); toast('Getting live rates…'); break;
       case 'iosHelp': iosHelpSheet(); break;
       case 'notifyOn': state.notify = notifyCfg(); state.notify.on = el.checked; if (el.checked && A && A.askNotify) A.askNotify(); save(); render(); return;
       case 'notifySubs': state.notify = notifyCfg(); state.notify.subs = el.checked; save(); render(); return;
@@ -1357,7 +1388,7 @@
       case 'toolDel': myTools().splice(+el.dataset.i, 1); save(); closeSheet(); render(); break;
       case 'openGam': gamId = el.dataset.id; tab = 'shared'; window.scrollTo(0, 0); render(); break;
       case 'closeGam': gamId = null; render(); break;
-      case 'gamEdit': gamSheet(el.dataset.id); break;
+      case 'gamEdit': gamSheet(el.dataset.id, el.dataset.owner); break;
       case 'gamSave': {
         var ga = parseFloat(sh.querySelector('#ga').value), gs = sh.querySelector('#gs').value;
         if (!ga || !gs) { toast('Enter the installment and first month'); break; }
@@ -1568,4 +1599,6 @@
   }
   render();
   readSms(false);
+  loadRates(false);
+  setInterval(function () { loadRates(false); }, 30 * 60000);
 })();
