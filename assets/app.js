@@ -1274,6 +1274,9 @@
           x.cards = (x.cards || []).filter(function (k) { return rec.cards.indexOf(k) < 0; });
           x.apps = (x.apps || []).filter(function (a) { return !rec.apps.some(function (b) { return b.toUpperCase() === a.toUpperCase(); }); });
         });
+        state.appOwner = state.appOwner || {};
+        Object.keys(state.appOwner).forEach(function (k) { if (state.appOwner[k] === pid && !rec.apps.some(function (x) { return x.toUpperCase().replace(/\s+/g, ' ') === k; })) delete state.appOwner[k]; });
+        rec.apps.forEach(function (x) { state.appOwner[x.toUpperCase().replace(/\s+/g, ' ')] = pid; });
         state.people = state.people.filter(function (x) { return x.id !== pid; }).concat([rec]);
         save(); closeSheet(); sharedId = pid; tab = 'shared'; render(); toast('Saved'); break;
       }
@@ -1310,9 +1313,13 @@
         state.people.forEach(function (x) { x.apps = (x.apps || []).filter(function (a) { return a.toUpperCase() !== ap; }); });
         var tg = state.people.filter(function (x) { return x.id === el.dataset.id; })[0];
         if (tg) tg.apps.push(el.dataset.app);
+        // this choice beats card and shop-name rules (so "Me" works even on their card or with a matching shop name)
+        state.appOwner = state.appOwner || {};
+        state.appOwner[CT.upper ? CT.upper(el.dataset.app) : ap.replace(/\s+/g, ' ')] = tg ? tg.id : 'me';
         // clear per-charge owner choices on this subscription so the new choice applies to every payment
         data.txs.forEach(function (t) { if (t.app && t.app.toUpperCase() === ap && state.overrides[t.id]) delete state.overrides[t.id].owner; });
-        save(); closeSheet(true); render(); toast(tg ? 'Now ' + tg.name + '\'s' : 'Now yours'); break;
+        el.parentNode.querySelectorAll('button').forEach(function (b2) { b2.classList.toggle('on', b2 === el); });
+        save(); render(); toast(tg ? 'Now ' + tg.name + '\'s' : 'Now yours'); break;
       }
       case 'salaryEdit': salarySheet(); break;
       case 'iosHelp': iosHelpSheet(); break;

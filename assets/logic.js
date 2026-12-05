@@ -680,7 +680,9 @@
           t.moved = Math.round((t.egp - t.moveFee) * 100) / 100;
         }
         // who owns it: your manual choice > subscriptions/apps you gave them > their own card (supplementary) > their shop list
-        var rp = byApp(t.app) || byCard(t.cardKey) || byRule(mm);
+        // an app/subscription you assigned explicitly ("Whose subscription is this?") wins over cards and shop names, including "Me"
+        var ao = (state.appOwner || {})[upper(t.app)];
+        var rp = ao ? (ao === 'me' ? null : pmap[ao] || null) : (byApp(t.app) || byCard(t.cardKey) || byRule(mm));
         t.owner = o.owner || (rp ? rp.id : 'me');
         if (t.owner !== 'me' && !pmap[t.owner]) t.owner = 'me';
         t.autoOwner = !o.owner && t.owner !== 'me';
@@ -845,6 +847,6 @@
     return { txs: txs.slice().reverse(), apps: apps, subs: subs, moves: moves, cards: cardList, cardMap: cards, people: ledgers, peopleMap: lmap, gameyas: gameyas, sharedTotal: sharedTotal, unknown: unknown, declined: declined, totals: totals };
   }
 
-  var api = { BANK_NAMES: BANK_NAMES, parseEgypt: parseEgypt, moveTools: moveTools, MOVE_TOOLS: MOVE_TOOLS, parseCustom: parseCustom, appName: appName, parseSms: parseSms, compute: compute, defaultState: defaultState, mergeState: mergeState, hash: hash, parseYmd: parseYmd };
+  var api = { upper: upper, BANK_NAMES: BANK_NAMES, parseEgypt: parseEgypt, moveTools: moveTools, MOVE_TOOLS: MOVE_TOOLS, parseCustom: parseCustom, appName: appName, parseSms: parseSms, compute: compute, defaultState: defaultState, mergeState: mergeState, hash: hash, parseYmd: parseYmd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CT = api;
 })(this);
