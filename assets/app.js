@@ -667,6 +667,8 @@
     if (t.person && t.kind === 'purchase') chips += '<span class="pill aly">' + esc(personName(t.person)) + (t.autoOwner ? ' · auto' : '') + '</span>';
     if (t.person && t.kind !== 'purchase') chips += '<span class="pill ' + (t.purpose === 'review' ? 'warn' : 'aly') + '">' + esc(personName(t.person)) + ' · ' + (PURPOSE[t.purpose] || '') + '</span>';
     if (t.isMove) chips += '<span class="pill warn">' + esc(t.moveTool || 'Money move') + ' · fee ' + fmt(t.moveFee) + '</span>';
+    var lo = (state.loans || []).length ? loanOfTx(t.id) : null;
+    if (lo) chips += '<span class="pill">loan · ' + esc(lo.name) + '</span>';
     if (t.trailOf && state.trackTrail !== false) chips += '<span class="pill">cash from a money move</span>';
     if (t.cashback) chips += '<span class="pill good">Cashback</span>';
     if (t.debit) chips += '<span class="pill">Debit</span>';
@@ -1209,12 +1211,33 @@
     var fees = P * (+L.feePct || 0) / 100, insYear = (L.insBase === 'loan' ? P : price || P) * (+L.insPct || 0) / 100;
     var st = /^(\d{4})-(\d{2})/.exec(L.start || ''), paidN = 0, next = null;
     if (st) for (var j = 0; j < n; j++) { var d = new Date(+st[1], +st[2] - 1 + j, Math.min(+L.dueDay || 1, 28)); if (d.getTime() <= Date.now()) paidN++; else { next = d; break; } }
+    // payments you pointed to in your messages
+    var linked = (L.txs || []).map(function (id) { return txById(id); }).filter(Boolean);
+    var linkedSum = linked.reduce(function (a, t) { return a + t.egp; }, 0);
+    if (!st && linked.length) paidN = linked.length;
+    var finished = L.status === 'done' || (L.status !== 'active' && paidN >= n && (!!st || linked.length > 0));
+    if (finished) { paidN = Math.max(paidN, n); next = null; }
     var income = (function () { try { return salaryInfo().med || 0; } catch (e) { return 0; } })();
     var monthlyAll = pmt + insYear / 12;
     return { P: P, n: n, pmt: pmt, totalInt: totalInt, totalPaid: pmt * n, fees: fees, insYear: insYear, eff: eff, flat: flat, sched: sched,
-      totalCost: down + pmt * n + fees + insYear * (n / 12), paidN: paidN, left: Math.max(0, n - paidN), balance: paidN ? (sched[paidN - 1] || { balance: 0 }).balance : P,
-      next: next, done: paidN >= n && !!st, income: income, ratio: income ? monthlyAll / income * 100 : null, monthlyAll: monthlyAll };
+      totalCost: down + pmt * n + fees + insYear * (n / 12), paidN: paidN, left: Math.max(0, n - paidN), balance: finished ? 0 : paidN ? (sched[paidN - 1] || { balance: 0 }).balance : P,
+      next: next, done: finished, linked: linked, linkedSum: linkedSum, income: income, ratio: income ? monthlyAll / income * 100 : null, monthlyAll: monthlyAll };
   }
+  var txIndex = null, txIndexOf = null;
+  function txById(id) { if (txIndexOf !== data) { txIndex = {}; data.txs.forEach(function (t) { txIndex[t.id] = t; }); txIndexOf = data; } return txIndex[id]; }
+  function loanOfTx(id) { return (state.loans || []).filter(function (L) { return (L.txs || []).indexOf(id) >= 0; })[0] || null; }
+  function loanLinkSheet(id) {
+    var L = (state.loans || []).filter(function (x) { return x.id === id; })[0]; if (!L) return;
+    var c = loanCalc(L), mine = {}; (L.txs || []).forEach(function (x) { mine[x] = 1; });
+    var near = function (t) { return !c.pmt || Math.abs(t.egp - c.pmt) <= Math.max(50, c.pmt * 0.15); };
+    var cand = data.txs.filter(function (t) { return (t.kind === 'acct_out' || t.kind === 'purchase') && !t.hidden && (mine[t.id] || ((loanQ ? (txTitle(t) + ' ' + (t.party || '')).toLowerCase().indexOf(loanQ) >= 0 : near(t)))); }).slice(0, 200);
+    var h = '<h2>Payments for ' + esc(L.name || 'this loan') + '</h2><div class="subt">Tick the installments you already paid (from your bank messages). ' + (c.pmt ? 'Showing amounts close to ' + fmt(c.pmt, 0) + ' — search to see others.' : '') + '</div>';
+    h += '<input id="loanq" data-id="' + id + '" placeholder="Search name or shop" value="' + esc(loanQ) + '" style="margin-bottom:6px"><div class="list" id="loanlist" style="padding:0 12px">' +
+      (cand.length ? cand.map(function (t) { var other = loanOfTx(t.id); return '<label class="kv" style="cursor:pointer;padding:9px 0"><span>' + esc(txTitle(t)) + '<br><span class="muted" style="font-size:12px">' + dshort(t.time) + ' ' + new Date(t.time).getFullYear() + ' · ' + esc(bankTitle(t.bank)) + (other && other.id !== id ? ' · in ' + esc(other.name) : '') + '</span></span><span style="display:flex;gap:10px;align-items:center"><b class="num">' + fmt(t.egp, 0) + '</b><input type="checkbox" style="width:auto" data-loantx="' + t.id + '"' + (mine[t.id] ? ' checked' : '') + '></span></label>'; }).join('') : '<div class="empty">Nothing found</div>') + '</div>';
+    h += '<div class="btnrow mt"><button class="btn" data-act="loanLinkSave" data-id="' + id + '">Save</button></div>';
+    openSheet(h);
+  }
+  var loanQ = '';
   function loansPanel() {
     var loans = state.loans || [];
     var h = '<div class="list mt" style="padding:14px 16px;border-left:3px solid var(--accent)"><div style="display:flex;justify-content:space-between;align-items:center"><div style="font-weight:600">🏦 Loans</div><button class="muted" style="font-size:12.5px" data-act="loanEdit">+ Add / calculate</button></div>';
@@ -1254,7 +1277,7 @@
     var v = function (id) { var e = sh.querySelector('#' + id); return e ? e.value : ''; };
     return { name: v('ln').trim(), type: segVal(sh, 'ltype') || 'car', price: parseFloat(v('lprice')) || 0, down: parseFloat(v('ldown')) || 0, principal: v('lprin') === '' ? '' : parseFloat(v('lprin')),
       rate: parseFloat(v('lrate')) || 0, rateType: segVal(sh, 'lrt') || 'reducing', years: parseFloat(v('lyears')) || 0, feePct: parseFloat(v('lfee')) || 0, insPct: parseFloat(v('lins')) || 0,
-      start: v('lstart'), dueDay: parseInt(v('ldue'), 10) || 1 };
+      start: v('lstart'), dueDay: parseInt(v('ldue'), 10) || 1, status: segVal(sh, 'lstatus') || 'auto' };
   }
   function loanSheet(id) {
     var L = id ? (state.loans || []).filter(function (x) { return x.id === id; })[0] || {} : { type: 'car', rateType: 'reducing', years: 5, rate: '', price: '', down: '', feePct: 0, insPct: 0, start: '', dueDay: 1 };
@@ -1267,6 +1290,13 @@
     h += field('The rate is…', seg('lrt', [['reducing', 'Reducing (متناقصة)'], ['flat', 'Flat (ثابتة)']], L.rateType || 'reducing'));
     h += '<div class="stats">' + field('Admin fees % (once)', '<input id="lfee" type="number" inputmode="decimal" value="' + esc(L.feePct || 0) + '">') + field('Insurance % a year', '<input id="lins" type="number" inputmode="decimal" value="' + esc(L.insPct || 0) + '" placeholder="car ≈ 2–4%">') + '</div>';
     h += '<div class="stats">' + field('First installment (if you took it)', '<input id="lstart" type="month" value="' + esc(L.start || '') + '">') + field('Day of month', '<input id="ldue" type="number" min="1" max="28" value="' + (L.dueDay || 1) + '">') + '</div>';
+    if (id) {
+      var cc = loanCalc(L);
+      h += field('Status', seg('lstatus', [['auto', 'Automatic'], ['active', 'Still going'], ['done', 'Paid off']], L.status || 'auto'));
+      h += '<div class="label" style="font-size:13px;margin:10px 0 4px">Payments from your messages</div><div class="list" style="padding:2px 12px">' +
+        (cc.linked.length ? cc.linked.slice().sort(function (a, b) { return a.time - b.time; }).map(function (t) { return '<div class="kv"><span>' + esc(txTitle(t)) + '<br><span class="muted" style="font-size:12px">' + dshort(t.time) + ' ' + new Date(t.time).getFullYear() + '</span></span><b class="num">' + fmt(t.egp, 0) + '</b></div>'; }).join('') + '<div class="kv"><span>' + cc.linked.length + ' payments</span><b class="num">' + fmt(cc.linkedSum, 0) + '</b></div>'
+          : '<div class="kv"><span class="muted">None linked yet</span></div>') + '</div><button class="btn small ghost mt" data-act="loanLink" data-id="' + id + '">+ Link payments from messages</button>';
+    }
     h += '<div id="loanres">' + loanResultHtml(L) + '</div>';
     h += '<div class="btnrow mt"><button class="btn" data-act="loanSave" data-id="' + (id || '') + '">' + (id ? 'Save' : 'Save as my loan') + '</button>' + (id ? '<button class="btn danger" data-act="loanDel" data-id="' + id + '">Delete</button>' : '') + '</div>';
     h += '<div class="muted" style="font-size:12px;margin-top:8px">Estimates from the numbers you enter — the bank\'s contract is what counts. Not financial advice.</div>';
@@ -1588,6 +1618,11 @@
     if (t.cur !== 'EGP') h += field('Correct the EGP amount (optional)', '<input id="egp" type="number" inputmode="decimal" value="' + (o.egp != null ? o.egp : '') + '" placeholder="' + fmt(t.egpAuto) + '">');
     h += field('Note', '<input id="note" value="' + esc(o.note || '') + '" placeholder="Optional">');
     h += '<label style="display:flex;gap:10px;align-items:center;margin:12px 0;font-size:14px"><input type="checkbox" id="hidden" style="width:auto" ' + (o.hidden ? 'checked' : '') + '> Exclude from all totals</label>';
+    if (t.kind === 'acct_out' || t.kind === 'purchase') {
+      var inLoan = loanOfTx(t.id), openLoans = (state.loans || []).filter(function (x) { return x.status !== 'done'; });
+      h += '<div class="field"><label>Loan installment?</label>' + (inLoan ? '<div class="kv"><span>Part of <b>' + esc(inLoan.name) + '</b></span><button class="chip" style="padding:4px 10px" data-act="txUnloan" data-id="' + t.id + '">Remove</button></div>' :
+        '<div style="display:flex;flex-wrap:wrap;gap:6px">' + openLoans.map(function (Lx) { return '<button class="chip" data-act="txLoan" data-id="' + t.id + '" data-loan="' + Lx.id + '">' + esc(Lx.name) + '</button>'; }).join('') + '<button class="chip" data-act="txLoan" data-id="' + t.id + '">+ New loan from this</button></div>') + '</div>';
+    }
     h += '<div class="field"><label>Original message</label><div class="raw">' + esc(t.raw) + '</div></div>';
     h += '<div class="btnrow"><button class="btn" data-act="saveTx" data-id="' + id + '">Save</button></div>';
     openSheet(h);
@@ -1851,9 +1886,30 @@
       case 'setBalance': balanceSheet(el.dataset.id); break;
       case 'reviewAsk': reviewAsk(el.dataset.id); break;
       case 'loanEdit': loanSheet(el.dataset.id); break;
+      case 'loanLink': loanQ = ''; loanLinkSheet(el.dataset.id); break;
+      case 'loanLinkSave': {
+        var lk = (state.loans || []).filter(function (x) { return x.id === el.dataset.id; })[0]; if (!lk) break;
+        var shown = [].slice.call(sh.querySelectorAll('input[data-loantx]'));
+        var keep = (lk.txs || []).filter(function (x) { return !shown.some(function (i) { return i.getAttribute('data-loantx') === x; }); });
+        shown.forEach(function (i) { if (i.checked) keep.push(i.getAttribute('data-loantx')); });
+        // a payment belongs to one loan
+        state.loans.forEach(function (o) { if (o !== lk) o.txs = (o.txs || []).filter(function (x) { return keep.indexOf(x) < 0; }); });
+        lk.txs = keep; save(); render(); loanSheet(lk.id); toast(keep.length + ' payments linked'); break;
+      }
+      case 'txLoan': {
+        var lt = txById(el.dataset.id); if (!lt) break;
+        var ex = (state.loans || []).filter(function (x) { return x.status !== 'done'; });
+        if (el.dataset.loan) { var tl = state.loans.filter(function (x) { return x.id === el.dataset.loan; })[0]; state.loans.forEach(function (o) { o.txs = (o.txs || []).filter(function (x) { return x !== lt.id; }); }); tl.txs = (tl.txs || []).concat([lt.id]); save(); closeSheet(); render(); toast('Linked to ' + tl.name); break; }
+        var d0 = new Date(lt.time);
+        loanSheet(null); sheetOpen.loanFromTx = lt.id;
+        var s2 = sheetOpen.sh; s2.querySelector('#lprin').value = ''; s2.querySelector('#lstart').value = d0.getFullYear() + '-' + String(d0.getMonth() + 1).padStart(2, '0'); s2.querySelector('#ldue').value = Math.min(28, d0.getDate());
+        toast('Fill in the loan; this payment will be linked'); break;
+      }
+      case 'txUnloan': { state.loans.forEach(function (o) { o.txs = (o.txs || []).filter(function (x) { return x !== el.dataset.id; }); }); save(); closeSheet(); render(); break; }
       case 'loanSave': {
         var LL = readLoan(sh); if (!(LL.price || LL.principal) || !LL.years) { toast('Enter the amount and years'); break; }
-        LL.id = el.dataset.id || ('ln' + Date.now().toString(36)); if (!LL.name) LL.name = (LOAN_TYPES.filter(function (t) { return t[0] === LL.type; })[0] || ['', 'Loan'])[1].replace(/^\S+\s/, '') + ' loan';
+        LL.id = el.dataset.id || ('ln' + Date.now().toString(36));
+        var oldL = (state.loans || []).filter(function (x) { return x.id === LL.id; })[0]; LL.txs = oldL ? oldL.txs || [] : (sheetOpen.loanFromTx ? [sheetOpen.loanFromTx] : []); if (!LL.name) LL.name = (LOAN_TYPES.filter(function (t) { return t[0] === LL.type; })[0] || ['', 'Loan'])[1].replace(/^\S+\s/, '') + ' loan';
         state.loans = (state.loans || []).filter(function (x) { return x.id !== LL.id; }).concat([LL]); save(); closeSheet(); render(); toast('Saved'); break;
       }
       case 'loanDel': state.loans = (state.loans || []).filter(function (x) { return x.id !== el.dataset.id; }); save(); closeSheet(); render(); break;
@@ -2078,11 +2134,15 @@
     if (e.target.closest('#gearBtn')) { tab = 'settings'; window.scrollTo(0, 0); render(); return; }
     onClick(e);
   });
+  var loanT = null;
+  document.addEventListener('compositionend', function (e) { try { e.target.dispatchEvent(new Event('input', { bubbles: true })); } catch (x) {} });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && e.target.id === 'askIn' && e.target.value.trim()) askClaude(e.target.value.trim());
   });
   document.addEventListener('input', function (e) {
-    if (sheetOpen && sheetOpen.loanForm && sheetOpen.sh.contains(e.target)) { loanRefresh(); return; }
+    if (e.isComposing) return;   // Android keyboards: changing the page mid-word can wipe what you typed
+    if (sheetOpen && sheetOpen.loanForm && sheetOpen.sh.contains(e.target)) { if (e.target.id !== 'ln') { clearTimeout(loanT); loanT = setTimeout(loanRefresh, 350); } return; }
+    if (e.target.id === 'loanq') { loanQ = e.target.value.toLowerCase(); var lq = e.target.dataset.id, lpos = e.target.selectionStart; clearTimeout(loanT); loanT = setTimeout(function () { loanLinkSheet(lq); var q3 = document.querySelector('#loanq'); if (q3) { q3.focus(); try { q3.setSelectionRange(lpos, lpos); } catch (x) {} } }, 400); return; }
     if (e.target.id === 'monthq') { monthQ = e.target.value.toLowerCase(); var pidm = e.target.dataset.id, km = +e.target.dataset.k, pos = e.target.selectionStart; monthSheet(pidm, km); var q2 = document.querySelector('#monthq'); if (q2) { q2.focus(); try { q2.setSelectionRange(pos, pos); } catch (x) {} } return; }
     if (e.target.id === 'pickq') { pick.q = e.target.value.toLowerCase(); refreshPick(e.target.dataset.id); return; }
     if (e.target.id === 'pfilter') { var q = e.target.value.toLowerCase(); document.querySelectorAll('#papps [data-name]').forEach(function (r) { r.style.display = r.dataset.name.indexOf(q) >= 0 ? '' : 'none'; }); return; }
