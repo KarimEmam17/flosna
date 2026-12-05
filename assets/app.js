@@ -715,7 +715,7 @@
   function salCfg() {
     var s = state.salary || {};
     return { cur: s.cur || 'EGP', base: +s.base || 0, rateRule: s.rateRule || 'prev', payday: +s.payday || 25,
-      half: s.half || { on: false, months: [6, 12], pct: 50 }, perf: s.perf || { on: false, months: [3, 9], kind: 'pct', value: 100 } };
+      half: s.half || { on: false, months: [6, 12], pct: 50 }, perf: s.perf || { on: false, months: [3, 9], kind: 'pct', value: 100 }, learnBonus: s.learnBonus !== false };
   }
   function salaries() {
     var re = new RegExp((state.incomeNames || ['SALARY']).map(function (x) { return x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|'), 'i');
@@ -771,40 +771,59 @@
   // what one month's salary should be (in EGP) — base + any bonus that falls in that month
   function salaryFor(y, m, cfg, rate) {
     var mo = m + 1, inCur = cfg.base, parts = [{ k: 'Salary', v: cfg.base }];
-    if (cfg.half.on && cfg.half.months.indexOf(mo) >= 0) { var hv = cfg.base * (+cfg.half.pct || 50) / 100; inCur += hv; parts.push({ k: 'Half-month bonus', v: hv }); }
-    if (cfg.perf.on && cfg.perf.months.indexOf(mo) >= 0) { var pv = cfg.perf.kind === 'fixed' ? +cfg.perf.value || 0 : cfg.base * (+cfg.perf.value || 0) / 100; inCur += pv; parts.push({ k: 'Performance bonus', v: pv }); }
+    if (cfg.half.on && cfg.half.months.indexOf(mo) >= 0) { var hv = cfg.base * cfg.halfPct / 100; inCur += hv; parts.push({ k: 'Half-month bonus', v: hv }); }
+    if (cfg.perf.on && cfg.perf.months.indexOf(mo) >= 0) { var pv = cfg.perfFixed != null ? cfg.perfFixed : cfg.base * cfg.perfPct / 100; inCur += pv; parts.push({ k: 'Performance bonus', v: pv }); }
     var r = cfg.cur === 'EGP' ? 1 : rate;
     return { y: y, m: m, inCur: inCur, egp: r ? inCur * r : null, rate: r, parts: parts, bonus: parts.length > 1 };
   }
+  function median(a) { a = a.filter(function (x) { return x != null && isFinite(x); }).sort(function (x, y) { return x - y; }); if (!a.length) return null; var k = Math.floor(a.length / 2); return a.length % 2 ? a[k] : (a[k - 1] + a[k]) / 2; }
   function salaryInfo() {
     var cfg = salCfg(), fx = state.fx || { months: {} }, S = salaries(), foreign = cfg.cur !== 'EGP';
     var rateFor = function (y, m) { // rate used for the salary paid in month m
       if (!foreign) return 1;
       var d = new Date(y, m, 1); if (cfg.rateRule === 'prev') d.setMonth(d.getMonth() - 1);
       var k = mkey(d.getTime());
-      return fx.months[k] || (k >= mkey(Date.now()) && fx.latest ? fx.latest.rate : null) || (fx.latest ? fx.latest.rate : null);
+      return fx.months[k] || (fx.latest ? fx.latest.rate : null);
     };
-    // history: last 12 deposits with the implied foreign amount
-    var rows = S.slice(-12).map(function (t) {
-      var d = new Date(t.time), r = rateFor(d.getFullYear(), d.getMonth());
-      var exp = cfg.base ? salaryFor(d.getFullYear(), d.getMonth(), cfg, r) : null;
-      return { t: t, rate: foreign ? r : null, inCur: foreign && r ? t.egp / r : null, bonus: exp && exp.bonus };
+    var isHalf = function (mo) { return cfg.half.on && cfg.half.months.indexOf(mo) >= 0; };
+    var isPerf = function (mo) { return cfg.perf.on && cfg.perf.months.indexOf(mo) >= 0; };
+    // one main salary per month: the deposit closest to payday; any other deposit that month is an extra
+    var byM = {};
+    S.forEach(function (t) { var d = new Date(t.time), k = mkey(t.time), dist = Math.abs(d.getDate() - cfg.payday); if (!byM[k] || dist < byM[k].dist) byM[k] = { t: t, dist: dist }; });
+    var rows = S.slice(-14).map(function (t) {
+      var d = new Date(t.time), mo = d.getMonth() + 1, r = rateFor(d.getFullYear(), d.getMonth());
+      var val = foreign ? (r ? t.egp / r : null) : t.egp;
+      return { t: t, rate: foreign ? r : null, inCur: foreign && r ? t.egp / r : null, val: val, main: byM[mkey(t.time)].t === t, half: isHalf(mo), perf: isPerf(mo) };
     });
-    // learn the base if not set: median of non-bonus months
-    if (!cfg.base) {
-      var vals = rows.filter(function (r) { return !r.bonus; }).map(function (r) { return foreign ? r.inCur : r.t.egp; }).filter(Boolean).sort(function (a, b) { return a - b; });
-      if (vals.length) { cfg.base = vals[Math.floor(vals.length / 2)]; cfg.learned = true; }
-    }
+    var mains = rows.filter(function (r) { return r.main && r.val; });
+    // usual salary = median of the last 4 months without bonuses (follows raises); typed amount wins
+    var normals = mains.filter(function (r) { return !r.half && !r.perf; }).slice(-4).map(function (r) { return r.val; });
+    var learnedBase = median(normals);
+    var base = cfg.base || learnedBase;
+    cfg.learned = !cfg.base && !!learnedBase;
+    // bonus sizes: learn them from past bonus months (net of tax, as it reaches your account) unless turned off
+    var learnPct = function (pick) { var v = mains.filter(pick).map(function (r) { return base ? (r.val / base - 1) * 100 : null; }).filter(function (x) { return x > 0; }); return v.length ? { pct: median(v), n: v.length } : null; };
+    var lh = cfg.learnBonus ? learnPct(function (r) { return r.half && !r.perf; }) : null;
+    var lp = cfg.learnBonus ? learnPct(function (r) { return r.perf && !r.half; }) : null;
+    cfg.halfPct = lh ? lh.pct : (+cfg.half.pct || 50);
+    cfg.perfPct = lp ? lp.pct : (cfg.perf.kind === 'pct' ? +cfg.perf.value || 0 : 0);
+    cfg.perfFixed = !lp && cfg.perf.kind === 'fixed' ? +cfg.perf.value || 0 : null;
+    cfg.base = base;
+    // months that came in clearly higher than usual but aren't marked as bonus months — maybe a bonus you haven't set
+    var unexplained = base ? mains.filter(function (r) { return !r.half && !r.perf && r.val > base * 1.08; }) : [];
+    var hintMonths = []; unexplained.forEach(function (r) { var m = new Date(r.t.time).getMonth() + 1; if (hintMonths.indexOf(m) < 0) hintMonths.push(m); });
+    rows.forEach(function (r) { if (base) { var d = new Date(r.t.time); var e = salaryFor(d.getFullYear(), d.getMonth(), cfg, r.rate || 1); r.expected = r.main ? e.egp : null; r.bonus = r.main && e.bonus; } });
     // the next 12 paydays
     var now = new Date(), last = S[S.length - 1], start = new Date(now.getFullYear(), now.getMonth(), 1);
-    if (last && mkey(last.time) === mkey(now.getTime())) start.setMonth(start.getMonth() + 1);
+    if (last && byM[mkey(now.getTime())]) start.setMonth(start.getMonth() + 1);
     var plan = [];
-    if (cfg.base) for (var i = 0; i < 12; i++) { var d = new Date(start.getFullYear(), start.getMonth() + i, 1); plan.push(salaryFor(d.getFullYear(), d.getMonth(), cfg, rateFor(d.getFullYear(), d.getMonth()))); }
-    var normal = cfg.base ? (foreign ? (rateFor(now.getFullYear(), now.getMonth()) ? cfg.base * rateFor(now.getFullYear(), now.getMonth()) : null) : cfg.base) : null;
+    if (base) for (var i = 0; i < 12; i++) { var d = new Date(start.getFullYear(), start.getMonth() + i, 1); plan.push(salaryFor(d.getFullYear(), d.getMonth(), cfg, rateFor(d.getFullYear(), d.getMonth()))); }
+    var nowRate = rateFor(now.getFullYear(), now.getMonth());
+    var normal = base ? (foreign ? (nowRate ? base * nowRate : null) : base) : null;
     var yearTotal = plan.reduce(function (a, p) { return a + (p.egp || 0); }, 0);
     var ch = null;
     if (foreign && fx.latest && fx.months[prevKey(Date.now())]) ch = (fx.latest.rate - fx.months[prevKey(Date.now())]) / fx.months[prevKey(Date.now())] * 100;
-    return { cfg: cfg, rows: rows, plan: plan, next: plan[0] || null, med: normal, yearTotal: yearTotal, last: last || null, foreign: foreign, latest: fx.latest, ch: ch };
+    return { cfg: cfg, rows: rows, plan: plan, next: plan[0] || null, med: normal, yearTotal: yearTotal, last: last || null, foreign: foreign, latest: fx.latest, ch: ch, lh: lh, lp: lp, hintMonths: hintMonths, normals: normals.length };
   }
   function salaryPanel() {
     loadFx(false);
@@ -820,7 +839,14 @@
     h += '<div class="stat" style="flex:1"><div class="l">Next salary ≈ (' + (nx ? MON[nx.m] : '') + ')</div><div class="v num">' + (nx && nx.egp ? money(Math.round(nx.egp / 10) * 10, 'EGP', 0) : '—') + '</div><div class="muted" style="font-size:12px">' +
       (nx ? (si.foreign ? fmt(nx.inCur, 0) + ' ' + cur + ' × ' + (nx.rate ? fmt(nx.rate, 2) : '—') : '') + (nx.bonus ? (si.foreign ? ' · ' : '') + 'includes bonus' : '') : '') + '</div></div></div>';
     if (si.foreign) h += '<div class="muted" style="font-size:12.5px;line-height:1.5">Paid in EGP at the ' + (cfg.rateRule === 'prev' ? 'month-before-payday' : 'payday-month') + ' rate. ' + (si.ch == null ? '' : si.ch >= 0 ? 'The ' + cur + ' is stronger than last month, so the next salary should be higher.' : 'The ' + cur + ' is weaker than last month, so the next salary may be lower.') + (A && A.httpGet ? ' <button class="muted" style="font-size:12.5px;text-decoration:underline" data-act="fxRefresh">Refresh rates</button>' : '') + '</div>';
-    if (cfg.learned) h += '<div class="muted" style="font-size:12px;margin-top:4px">Usual amount learned from your deposits — tap “Set up” to enter it exactly.</div>';
+    var cfmt = function (v) { return si.foreign ? fmt(v, 0) + ' ' + cur : money(v, 'EGP', 0); };
+    h += '<div class="list" style="padding:4px 12px;margin-top:8px;background:rgba(0,0,0,.12)">' +
+      '<div class="kv"><span>Usual monthly salary' + (cfg.learned ? ' <span class="pill">learned</span>' : '') + '</span><b class="num">' + cfmt(cfg.base) + '</b></div>' +
+      (cfg.half.on ? '<div class="kv"><span>Half-month bonus (' + cfg.half.months.map(function (m) { return MON[m - 1]; }).join(' & ') + ')' + (si.lh ? ' <span class="pill">learned</span>' : '') + '</span><b class="num">+' + Math.round(cfg.halfPct) + '% · ' + cfmt(cfg.base * cfg.halfPct / 100) + '</b></div>' : '') +
+      (cfg.perf.on ? '<div class="kv"><span>Performance bonus (' + cfg.perf.months.map(function (m) { return MON[m - 1]; }).join(' & ') + ')' + (si.lp ? ' <span class="pill">learned</span>' : '') + '</span><b class="num">+' + (cfg.perfFixed != null ? cfmt(cfg.perfFixed) : Math.round(cfg.perfPct) + '% · ' + cfmt(cfg.base * cfg.perfPct / 100)) + '</b></div>' : '') +
+      '</div>';
+    if (cfg.learned || si.lh || si.lp) h += '<div class="muted" style="font-size:12px;margin-top:4px">“Learned” = worked out from what actually reached your account (after tax). The usual salary is the middle of your last ' + si.normals + ' months without bonuses, so a raise shows up quickly.</div>';
+    if (si.hintMonths.length) h += '<div class="notice" style="margin-top:8px"><span>Your salary was higher than usual in <b>' + si.hintMonths.map(function (m) { return MON[m - 1]; }).join(', ') + '</b>. If that\'s a bonus, add those months in Set up so the forecast includes it.</span><button class="btn small ghost" data-act="salaryEdit">Set up</button></div>';
     h += '<div class="kv" style="margin-top:8px"><span>Next 12 months ≈</span><b class="num">' + money(Math.round(si.yearTotal / 100) * 100, 'EGP', 0) + '</b></div>';
     h += '<table class="months" style="margin-top:6px"><tr><th>Month</th><th>Expected</th><th></th></tr>';
     si.plan.forEach(function (p) {
@@ -828,9 +854,13 @@
     });
     h += '</table>';
     if (si.rows.length) {
-      h += '<div class="muted" style="font-size:12px;margin:10px 0 2px">Received</div><table class="months"><tr><th>Paid</th><th>EGP</th>' + (si.foreign ? '<th>Rate</th><th>≈ ' + cur + '</th>' : '') + '</tr>';
+      h += '<div class="muted" style="font-size:12px;margin:10px 0 2px">Received vs expected</div><table class="months"><tr><th>Paid</th><th>EGP</th><th>Expected</th>' + (si.foreign ? '<th>≈ ' + cur + '</th>' : '') + '</tr>';
       si.rows.slice().reverse().forEach(function (r) {
-        h += '<tr><td style="white-space:nowrap">' + dshort(r.t.time) + ' ' + String(new Date(r.t.time).getFullYear()).slice(2) + '</td><td class="num">' + fmt(r.t.egp, 0) + (r.bonus ? ' <span class="pill good" style="font-size:10px;padding:1px 6px">bonus</span>' : '') + '</td>' + (si.foreign ? '<td class="num">' + (r.rate ? fmt(r.rate, 2) : '—') + '</td><td class="num">' + (r.inCur ? fmt(r.inCur, 0) : '—') + '</td>' : '') + '</tr>';
+        var diff = r.expected ? (r.t.egp - r.expected) / r.expected * 100 : null;
+        h += '<tr><td style="white-space:nowrap">' + dshort(r.t.time) + ' ' + String(new Date(r.t.time).getFullYear()).slice(2) + '</td><td class="num">' + fmt(r.t.egp, 0) +
+          (r.bonus ? ' <span class="pill good" style="font-size:10px;padding:1px 6px">bonus</span>' : !r.main ? ' <span class="pill" style="font-size:10px;padding:1px 6px">extra</span>' : '') + '</td>' +
+          '<td class="num">' + (r.expected ? fmt(Math.round(r.expected / 10) * 10, 0) + (diff != null && Math.abs(diff) >= 3 ? ' <span style="font-size:11px;color:' + (diff > 0 ? 'var(--good)' : 'var(--bad)') + '">' + (diff > 0 ? '+' : '') + Math.round(diff) + '%</span>' : '') : '—') + '</td>' +
+          (si.foreign ? '<td class="num">' + (r.inCur ? fmt(r.inCur, 0) : '—') + '</td>' : '') + '</tr>';
       });
       h += '</table>';
     }
@@ -850,6 +880,7 @@
     h += '<div class="list" style="padding:10px 14px;margin:10px 0"><label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" id="spon" style="width:auto" ' + (c.perf.on ? 'checked' : '') + '> Performance bonus (twice a year)</label>' +
       field('Amount is', seg('spk', [['pct', '% of a month'], ['fixed', 'Fixed amount']], c.perf.kind)) + field('Value', '<input id="spv" type="number" value="' + (c.perf.value || '') + '">') +
       '<div class="label" style="font-size:13px;margin-bottom:4px">Paid in</div>' + months('perf', c.perf.months) + '</div>';
+    h += '<label style="display:flex;gap:10px;align-items:center;margin:10px 0;font-size:14px"><input type="checkbox" id="slearn" style="width:auto" ' + (c.learnBonus ? 'checked' : '') + '> Learn bonus sizes from my past salaries (recommended — uses what really reached the account)</label>';
     h += '<div class="btnrow mt"><button class="btn" data-act="salarySave">Save</button></div>';
     openSheet(h);
   }
@@ -1413,7 +1444,7 @@
         var cur0 = (state.salary || {}).cur;
         state.salary = { cur: segVal(sh, 'scur') || 'EGP', base: parseFloat(sh.querySelector('#sbase').value) || 0, rateRule: segVal(sh, 'srate') || 'prev', payday: +sh.querySelector('#spay').value || 25,
           half: { on: sh.querySelector('#shon').checked, pct: parseFloat(sh.querySelector('#shpct').value) || 50, months: pickM('half') },
-          perf: { on: sh.querySelector('#spon').checked, kind: segVal(sh, 'spk') || 'pct', value: parseFloat(sh.querySelector('#spv').value) || 0, months: pickM('perf') } };
+          perf: { on: sh.querySelector('#spon').checked, kind: segVal(sh, 'spk') || 'pct', value: parseFloat(sh.querySelector('#spv').value) || 0, months: pickM('perf') }, learnBonus: sh.querySelector('#slearn').checked };
         if (state.salary.cur !== cur0) state.fx = null;
         save(); closeSheet(); loadFx(true); render(); toast('Saved'); break;
       }
