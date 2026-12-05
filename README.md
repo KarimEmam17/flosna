@@ -39,7 +39,13 @@ It was built for households where a partner, a parent, a sibling or a friend use
 |---|---|
 | HSBC Egypt | credit and debit purchases, statements, IPN transfers, card payments, ATM and TT, cashback, declines |
 | Banque Misr | English and Arabic purchases, card deposits, instant transfers (تحويل لحظي), statements |
+| CIB | credit card charges and refunds, debit card withdrawals, IPN transfers in and out, instant purchases |
+| National Bank of Egypt (NBE) | Arabic credit and debit card purchases, ATM, instant transfers in |
+| Mashreq Egypt | card purchases, IPN in and out, account debits and credits |
+| QNB, AAIB, Banque du Caire, Bank of Alexandria, ADIB, Emirates NBD, Faisal, Crédit Agricole, Al Baraka, SAIB, United Bank, EG Bank, NBK, FABMISR, ABK, Attijariwafa, Suez Canal Bank, HDB, BankNXT, Arab Bank | read by a general parser that understands the common English and Arabic wording (card purchases, ATM, transfers, account credits and debits, refunds). It recognises the bank from the SMS sender or the message. |
 | InstaPay | transfers (used to complete the names in bank messages) |
+
+The general parser skips codes (OTP), adverts, failed and declined attempts, and messages from phone companies and wallets. `node tools/test-banks.js` runs the example messages.
 
 **Another bank?** Go to Settings → *Teach a new message format*. Paste a regular expression with named groups (`amount`, `cur`, `last4`, `merchant`, `party`, `available`, `date`) and test it against a real message, all inside the app. Pull requests that add a built-in parser to `assets/logic.js` are very welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 

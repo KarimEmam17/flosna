@@ -85,7 +85,8 @@
       '<div class="pr num" style="font-size:11px">Paid ' + fmt(x.paidTotal, 0) + ' · ' + x.count + '×</div></button>';
   }
 
-  function bankName(b) { return b === 'BM' ? 'BANQUE MISR' : b === 'INSTAPAY' ? 'INSTAPAY' : 'HSBC'; }
+  function bankName(b) { return String((CT.BANK_NAMES && CT.BANK_NAMES[b]) || b).toUpperCase(); }
+  function bankTitle(b) { return (CT.BANK_NAMES && CT.BANK_NAMES[b]) || b; }
   function cardLabel(c) { return (c.name ? c.name + ' · ' : '') + c.bank + ' •' + c.last4; }
   function daysText(n) { if (n == null) return ''; if (n === 0) return 'today'; if (n === 1) return 'tomorrow'; if (n < 0) return (-n) + ' days late'; return 'in ' + n + ' days'; }
   var PERIOD = { weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Every 3 months', yearly: 'Yearly' };
@@ -394,7 +395,8 @@
     return '<button class="item" data-act="manual" data-id="' + m.id + '"><div class="ic aly">✎</div><div class="mid"><div class="t">' + esc(m.note || label) + '</div><div class="s"><span>' + label + '</span><span>' + dshort(CT.parseYmd(m.date)) + '</span><span class="pill">Manual</span></div></div><div class="amt num ' + (plus ? 'plus' : '') + '">' + (plus ? '+' : '') + fmt(m.amount) + '</div></button>';
   }
   function viewActivity() {
-    var chips = [['all', 'All'], ['me', 'Me'], ['shared', 'Shared people'], ['HSBC', 'HSBC'], ['BM', 'Banque Misr'], ['subs', 'Subscriptions'], ['moves', 'Money moves'], ['debit', 'Debit card'], ['in', 'Money in'], ['acct', 'Account']];
+    var banksSeen = {}; data.cards.forEach(function (c) { if (c.bank !== 'INSTAPAY') banksSeen[c.bank] = 1; });
+    var chips = [['all', 'All'], ['me', 'Me'], ['shared', 'Shared people']].concat(Object.keys(banksSeen).map(function (b) { return [b, bankTitle(b)]; })).concat([['subs', 'Subscriptions'], ['moves', 'Money moves'], ['debit', 'Debit card'], ['in', 'Money in'], ['acct', 'Account']]);
     var h = '<input id="search" placeholder="Search shop or name" value="' + esc(search) + '" style="margin-bottom:10px">';
     h += '<div class="chips">' + chips.map(function (c) { return '<button class="chip ' + (filter === c[0] ? 'on' : '') + '" data-act="filter" data-f="' + c[0] + '">' + c[1] + '</button>'; }).join('') + '</div>';
     var list = data.txs.filter(function (t) {
@@ -402,16 +404,17 @@
       switch (filter) {
         case 'me': return t.kind === 'purchase' && t.owner === 'me' && !t.isMove;
         case 'shared': return !!t.person;
-        case 'HSBC': case 'BM': return t.bank === filter && (t.kind === 'purchase' || t.kind === 'card_payment');
+
         case 'subs': return t.isSub;
         case 'moves': return t.isMove;
-        case 'debit': return t.debit || t.cardKey === 'HSBC-ACCT';
+        case 'debit': return t.debit || /-ACCT$/.test(t.cardKey || '');
         case 'in': return t.kind === 'card_payment' || t.kind === 'acct_in';
         case 'acct': return t.kind === 'acct_in' || t.kind === 'acct_out';
+        default: if (banksSeen[filter]) return t.bank === filter;
       }
       return true;
     });
-    if (filter === 'me' || filter === 'shared' || filter === 'HSBC' || filter === 'BM' || filter === 'subs' || filter === 'moves') {
+    if (filter === 'me' || filter === 'shared' || (CT.BANK_NAMES[filter] || banksSeen[filter]) || filter === 'subs' || filter === 'moves') {
       var month = new Date(); month = new Date(month.getFullYear(), month.getMonth(), 1).getTime();
       var spent = list.filter(function (t) { return t.kind === 'purchase' && t.time >= month && !t.hidden && (filter === 'moves' || !t.isMove); }).reduce(function (a, t) { return a + t.egp; }, 0);
       h += '<div class="notice blue" style="margin:2px 0 6px">Spent this month: <b class="num">' + money(spent) + '</b></div>';
@@ -855,7 +858,7 @@
     var tips = [];
     var add = function (lvl, icon, title, body, act) { tips.push({ lvl: lvl, icon: icon, title: title, body: body, act: act }); };
     var credit = data.cards.filter(function (c) { return !c.debit; });
-    var acct = data.cards.filter(function (c) { return c.isAccount && c.bank === 'HSBC'; })[0];
+    var acct = data.cards.filter(function (c) { return c.isAccount; }).sort(function (a, b) { return b.availTime - a.availTime; })[0];
     var monthStart = function (back) { return new Date(today.getFullYear(), today.getMonth() - back, 1).getTime(); };
 
     // 1. What must be paid in the next 30 days vs money in the account
@@ -1155,7 +1158,7 @@
 
   function cardSheet(key) {
     var c = data.cardMap[key], cfg = state.cards[key] || {};
-    var h = '<h2>' + esc(c.bank === 'BM' ? 'Banque Misr' : 'HSBC') + (c.isAccount ? ' debit card / account' : ' •' + c.last4) + '</h2><div class="subt">' + (c.available != null ? 'Available ' + money(c.available) : 'No limit message yet') + '</div>';
+    var h = '<h2>' + esc(bankTitle(c.bank)) + (c.isAccount ? ' debit card / account' : ' •' + c.last4) + '</h2><div class="subt">' + (c.available != null ? 'Available ' + money(c.available) : 'No limit message yet') + '</div>';
     h += field('Card name (optional)', '<input id="cname" value="' + esc(cfg.name || '') + '" placeholder="e.g. Platinum">');
     h += field('Card type', seg('ctype', [['credit', 'Credit card'], ['debit', 'Debit card']], c.debit ? 'debit' : 'credit'));
     h += field('Credit limit (EGP, credit cards only) — the app works out what you owe from this', '<input id="climit" type="number" inputmode="decimal" value="' + (cfg.limit || '') + '" placeholder="' + (c.limitEstimated ? 'From messages: ' + fmt(c.limit) : 'e.g. 100000') + '">');

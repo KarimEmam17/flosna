@@ -9,7 +9,7 @@
   function num(s) { return parseFloat(String(s).replace(/,/g, '')); }
   function dmy(s) {
     var p = String(s).split(/[\/-]/).map(Number);
-    return new Date(p[2], p[1] - 1, p[0]).getTime();
+    return new Date(p[2] < 100 ? 2000 + p[2] : p[2], p[1] - 1, p[0]).getTime();
   }
   function monDate(d, mon, yy) {
     return new Date(2000 + Number(yy), MONTHS[mon.toUpperCase()] || 0, Number(d)).getTime();
@@ -25,7 +25,124 @@
   var CUR = '([A-Z]{3})\\s?([\\d,]+(?:\\.\\d+)?)';
 
   /* Parse one SMS body. Returns an object with a `kind`, or null when the SMS is not from a tracked bank. */
-  function parseSms(body) {
+  // ---------- Other banks in Egypt ----------
+  // Bank is found from the SMS sender name or from words in the message.
+  var EG_BANKS = [
+    ['NBE', 'National Bank of Egypt', /^(NBE|AL-?AHLY|ELAHLY|NBEGYPT)/i, /\bNBE\b|البنك الأهلي|البنك الاهلي|الأهلي المصري|19623/],
+    ['CIB', 'CIB', /^CIB/i, /\bCIB\b|cib\.eg|19666/i],
+    ['QNB', 'QNB', /^QNB/i, /\bQNB\b|كيو إن بي|19700/i],
+    ['MASHREQ', 'Mashreq Egypt', /SHREQ/i, /mashreq|المشرق/i],
+    ['AAIB', 'Arab African Intl Bank', /^AAIB/i, /\bAAIB\b|العربي الأفريقي/i],
+    ['BDC', 'Banque du Caire', /^(BDC|BANQUE ?DU ?CAIRE|BANQUEDUCAIRE)/i, /Banque du Caire|بنك القاهرة|\bBdC\b/i],
+    ['ALEX', 'Bank of Alexandria', /^(ALEX|BOA)/i, /ALEX ?BANK|بنك الإسكندرية|بنك الاسكندرية/i],
+    ['ADIB', 'ADIB Egypt', /^ADIB/i, /\bADIB\b|أبوظبي الإسلامي|ابوظبي الاسلامي/i],
+    ['ENBD', 'Emirates NBD', /^(ENBD|EMIRATES ?NBD)/i, /Emirates ?NBD|الإمارات دبي الوطني/i],
+    ['FAISAL', 'Faisal Islamic Bank', /^(FAISAL|FAIB)/i, /فيصل الإسلامي|Faisal Islamic/i],
+    ['CAE', 'Crédit Agricole Egypt', /^(CAE|CA-?EGYPT|CREDIT ?AGRICOLE)/i, /Cr[ée]dit Agricole|كريدي أجريكول/i],
+    ['BARAKA', 'Al Baraka Bank', /^(ALBARAKA|BARAKA)/i, /Al ?Baraka|البركة/i],
+    ['SAIB', 'SAIB', /^SAIB/i, /\bSAIB\b/],
+    ['UB', 'The United Bank', /^(UB|UNITED ?BANK)$/i, /United Bank|المصرف المتحد/i],
+    ['EGBANK', 'EG Bank', /^EG ?BANK/i, /\bEG ?Bank\b/i],
+    ['NBK', 'NBK Egypt', /^NBK/i, /\bNBK\b/],
+    ['FABMISR', 'FABMISR', /^(FAB|FABMISR)/i, /FAB ?MISR|بنك أبوظبي الأول/i],
+    ['ABK', 'ABK Egypt', /^ABK/i, /\bABK\b|الأهلي الكويتي/i],
+    ['ATTIJARI', 'Attijariwafa Egypt', /^ATTIJARI/i, /Attijari|التجاري وفا/i],
+    ['SCB', 'Suez Canal Bank', /^(SCB|SUEZ)/i, /Suez Canal Bank|بنك قناة السويس/i],
+    ['HDB', 'Housing & Development Bank', /^HDB/i, /\bHDB\b|التعمير والإسكان/i],
+    ['BANKNXT', 'BankNXT', /^(BANKNXT|AIB)/i, /BankNXT|banknxt/i],
+    ['AUB', 'Ahli United Bank', /^AUB/i, /\bAUB\b/],
+    ['ARAB', 'Arab Bank', /^ARABBANK/i, /Arab Bank|البنك العربي/i]
+  ];
+  var BANK_NAMES = { HSBC: 'HSBC', BM: 'Banque Misr', INSTAPAY: 'InstaPay' };
+  EG_BANKS.forEach(function (x) { BANK_NAMES[x[0]] = x[1]; });
+  function egBank(b, addr) {
+    var a = String(addr || '').replace(/[\s_.-]+/g, ' ').trim();
+    // phone companies, wallets and shops advertise bank cards — never read them as the bank
+    if (/^(e&|ETISALAT|VODAFONE|ORANGE|WE$|WE |TE DATA)/i.test(a) || /CASH|WALLET|FAWRY|INSTA|MASARY|VALU|SYMPL|TELDA|KHAZNA|CONTACT/i.test(a)) return null;
+    for (var i = 0; i < EG_BANKS.length; i++) if (a && EG_BANKS[i][2].test(a)) return EG_BANKS[i][0];
+    for (var j = 0; j < EG_BANKS.length; j++) if (EG_BANKS[j][3].test(b)) return EG_BANKS[j][0];
+    // an unknown sender with letters in its name (banks use names, people use numbers)
+    if (/HSBC|BANQUE ?MISR|^BM$|4722|2267836477/i.test(a)) return null;
+    if (/[A-Za-z]{2,}/.test(a) && !/\d{6,}/.test(a)) return a.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || null;
+    return null;
+  }
+  var AMT = '([\\d,]*\\.?\\d+)';
+  var CURS = '(EGP|USD|EUR|GBP|SAR|AED|KWD|LE|L\\.E\\.?|جم|ج\\.م|جنيه(?:ا)?(?: مصري)?)';
+  function cur3(c) { c = String(c || 'EGP').toUpperCase(); return /^(LE|L\.E\.?|جم|ج\.م|جنيه.*)$/i.test(c) ? 'EGP' : c; }
+  // amount + currency in either order: "EGP 100", "100 EGP", "EGP100", "100 جم"
+  function amtCur(s) {
+    var m = s.match(new RegExp(CURS + '\\s?\\u061C?' + AMT, 'i'));
+    var n = s.match(new RegExp(AMT + '\\s?' + CURS, 'i'));
+    if (m && (!n || m.index <= n.index)) return { cur: cur3(m[1]), amount: num(m[2]), at: m.index };
+    if (n) return { cur: cur3(n[2]), amount: num(n[1]), at: n.index };
+    return null;
+  }
+  function dateIn(s) {
+    var m = s.match(/(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})/);
+    if (m) { var y = +m[3]; if (y < 100) y += 2000; return new Date(y, +m[2] - 1, +m[1]).getTime(); }
+    m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+    return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : null;
+  }
+  var STOP_EN = '(?=\\s+(?:on|for|with|dated|in|via)\\b|\\s*[.,;]\\s|\\s*\\.$|\\s+\\d{1,2}[\\/-]|$)';
+  var STOP_AR = '(?=\\s+(?:يوم|في|فى|بتاريخ|الساعة|برقم|رقم مرجعي|بقيمة|بمبلغ|المتاح|الرصيد)|\\s*[،,.]|\\s+\\d{1,2}[\\/-]|$)';
+  function parseEgypt(b, addr) {
+    var r = parseEgypt0(b, addr);
+    // a sender we don't know as a bank: only keep clear card / account transactions
+    if (r && !BANK_NAMES[r.bank] && (r.kind === 'ignore' || r.kind === 'declined' || !(r.last4 || r.fromAcct))) return null;
+    return r;
+  }
+  function parseEgypt0(b, addr) {
+    var bank = egBank(b, addr);
+    if (!bank) return null;
+    // not transactions: codes, failed / declined / pending, requests, adverts
+    if (/(\bOTP\b|one.time|verification code|الرمز السري|رمز التحقق|كلمة المرور|لتأكيد العملية)/i.test(b)) return { kind: 'ignore', bank: bank };
+    if (/(لم (?:ي\S{0,2}تم|تتم|يكن)|not been|unsuccessful|failed|تم رفض|لقد تم رفض)/i.test(b)) return /رفض|declin/i.test(b) ? { kind: 'declined', bank: bank } : { kind: 'ignore', bank: bank };
+    if (/declined/i.test(b)) return { kind: 'declined', bank: bank };
+    if (/(تم استلام (?:ال)?طلب|request (?:has been )?received)/i.test(b)) return { kind: 'ignore', bank: bank };
+    var ac = amtCur(b);
+    if (!ac) return { kind: 'ignore', bank: bank };
+    // adverts: offers, gifts, "open an account", links — unless they clearly report a transaction
+    if (/(هدية|افتح|استمتع|اطلب|ابعت|قدم دلوقتي|عرض|احصل|offer|enjoy|apply now|get up to|win|%)/i.test(b) && !/(تم خصم|تم سحب|تم إضافة|تمت إضافة|تم تنفيذ|استقبلت|قمت بتحويل|was charged|has been used|debited|credited|تم رد)/i.test(b)) return { kind: 'ignore', bank: bank };
+    var cardNo = b.match(/(?:card|بطاق\S*)[^\d]{0,45}?[#*xX•]*\s?(\d{4})(?!\d)/i);
+    var acctNo = b.match(/(?:account|acct|a\/c|حساب\S*)[^\d]{0,30}?[#*xX•]+\s?\d*?(\d{4})(?!\d)/i) || b.match(/(?:account|حساب\S*|لحسابكم|على)\s*(?:رقم)?\s*(\d{4})(?!\d)/i);
+    var avail = b.match(new RegExp('(?:available (?:limit|balance|credit)|avail\\.? bal\\w*|current balance|المتاح|الرصيد المتاح|متاح الان)(?: is| now)?\\s*:?\\s*(?:' + CURS + '\\s*)?' + AMT, 'i'));
+    var available = avail ? num(avail[2]) : null;
+    var isCredit = /(credit card|الائتمان|ائتمانية|الإئتمان)/i.test(b);
+    var isDebitCard = /(debit card|prepaid|meeza|ميزة|الخصم المباشر|مسبقة الدفع)/i.test(b);
+    var t = dateIn(b);
+
+    // refunds to a card → like a payment to it
+    if (/(refunded|refund of|تم رد|استرداد)/i.test(b) && cardNo) {
+      var rf = b.match(/(?:from|من)\s+(.+?)(?:\s+(?:with|on|بقيمة)\b|\s*[.،]|$)/i);
+      return { kind: 'card_payment', bank: bank, last4: cardNo[1], cur: ac.cur, amount: ac.amount, txDate: t, party: 'Refund' + (rf ? ': ' + rf[1].trim() : ''), refund: true };
+    }
+    // money into the account
+    var inW = /(credited|has been added|deposited|received|incoming|تم إضافة|تمت إضافة|تم اضافة|تمت اضافة|تم إيداع|تم ايداع|استقبلت|إلى حسابك|الى حسابك|لحسابكم)/i.test(b);
+    var outW = /(debited|charged|has been used|was used|purchase|spent|withdraw|paid|transfer(?:red)? (?:to|from your)|تم خصم|تم سحب|عملية شراء|قمت بتحويل|من حسابك|تم دفع)/i.test(b);
+    var partyFrom = b.match(new RegExp('(?:\\bfrom|(?:^|\\s)من)\\s+(?!حساب|بطاق|\\d)(.+?)' + STOP_AR, 'i')), partyTo = b.match(new RegExp('(?:\\bto\\b|(?:^|\\s)(?:إلى|الى))\\s+(?!حساب|بطاق|\\d)(.+?)' + STOP_AR, 'i'));
+    var ipn = /(IPN|تحويل لحظي|المدفوعات اللحظية|instapay|انستاباي|إنستاباي)/i.test(b);
+    if (cardNo && !(ipn && !/بطاق|card/i.test(b.slice(0, 40)) && acctNo) && outW && !inW) {
+      var MSTOP = '(?=\\s+(?:on|for|with|dated|via)\\b|\\s+(?:يوم|في|فى|بتاريخ|الساعة|المتاح|الرصيد|برقم)(?=\\s|\\d|$)|\\s*[.,;،]\\s|\\s*\\.$|\\s+\\d{1,2}[\\/-]|$)';
+      var mer = b.match(new RegExp('(?:\\bat\\b|@|عند|لدى|(?:في|فى)(?!\\s*\\d))\\s*(.+?)' + MSTOP, 'i'))
+             || b.match(new RegExp('بطاق\\S*[^\\d]{0,40}?\\d{4}\\s*(?:من|عند)\\s*(.+?)' + MSTOP, 'i'));
+      var merchant = mer ? mer[1].replace(/^\s*(?:the\s+)?/, '').trim() : 'Card purchase';
+      var atm = /(\bATM|cash withdrawal|سحب|صراف)/i.test(b + ' ' + merchant);
+      if (atm && !isCredit) return { kind: 'acct_out', bank: bank, cur: ac.cur, amount: ac.amount, txDate: t, party: 'ATM ' + merchant.replace(/^ATM\s*/i, ''), balance: available };
+      return { kind: 'purchase', bank: bank, debit: isDebitCard && !isCredit, last4: cardNo[1], cur: ac.cur, amount: ac.amount, txDate: t, merchant: merchant, available: available };
+    }
+    if (cardNo && isCredit && inW && !outW) return { kind: 'card_payment', bank: bank, last4: cardNo[1], cur: ac.cur, amount: ac.amount, txDate: t, party: partyFrom ? partyFrom[1].trim() : 'Payment', available: available };
+    if (acctNo || /(تحويل لحظي|المدفوعات اللحظية|IPN|من حسابك|إلى حسابك|الى حسابك|لحسابكم|your account|a\/c)/i.test(b)) {
+      var incoming = inW && !outW ? true : outW && !inW ? false : /(إلى حسابك|الى حسابك|لحسابكم|استقبلت|credited)/i.test(b);
+      var who = incoming ? partyFrom : (partyTo || b.match(new RegExp('بمبلغ\\s*' + AMT + '\\s*\\S*\\s*من\\s+(?!حساب|بطاق)(.+?)' + STOP_AR, 'i')));
+      var party = who ? who[who.length - 1].trim() : (ipn ? 'InstaPay transfer' : incoming ? 'Money in' : 'Money out');
+      if (/^\d+$/.test(party)) party = ipn ? 'InstaPay transfer' : party;
+      if (/تفاصيل|خلال|الاتصال|المعلومات|details|login/i.test(party)) party = ipn ? 'InstaPay transfer' : incoming ? 'Money in' : 'Money out';
+      return { kind: incoming ? 'acct_in' : 'acct_out', bank: bank, cur: ac.cur, amount: ac.amount, txDate: t, party: party, balance: available, via: ipn ? 'InstaPay' : '', fromAcct: !!acctNo };
+    }
+    return { kind: 'ignore', bank: bank };
+  }
+
+  function parseSms(body, addr) {
     var b = String(body || '').replace(/\s+/g, ' ').trim();
     var r;
 
@@ -112,7 +229,8 @@
     if (r) return { kind: 'card_payment', cashback: true, bank: 'BM', last4: '*', cur: 'EGP', amount: num(r[1]), party: 'Cashback' };
 
     // BM messages that are not transactions: codes, logins, password changes, declined tries, adverts
-    if (/(OTP|code|كود|الرقم السري|الرقم السرى|تسجيل الدخول|الانترنت البنكي|Apple Pay|تم رفضها|happy birthday|تطبق الشروط|bnkmsr\.com\/(?!online)|لغة الرسائل|BM Rewards)/i.test(b) &&
+    if ((/\bBM\b|بنك مصر|Banque Misr|bnkmsr/i.test(b) || /^(BM|BANQUE ?MISR|2267836477)/i.test(String(addr || ''))) &&
+        /(OTP|code|كود|الرقم السري|الرقم السرى|تسجيل الدخول|الانترنت البنكي|Apple Pay|تم رفضها|happy birthday|تطبق الشروط|bnkmsr\.com\/(?!online)|لغة الرسائل|BM Rewards)/i.test(b) &&
         !/(now debited|تم خصم|تم ايداع|تم إيداع|Deposit of|تحويل لحظي|statement is issued)/i.test(b)) return { kind: 'ignore', bank: 'BM' };
 
     // Banque Misr card credited / payment received (wording not seen yet, so match loosely)
@@ -120,6 +238,12 @@
       var l4 = b.match(/card\s?\*+\s?(\d{4})/i);
       var am = b.match(new RegExp(CUR));
       if (l4 && am) return { kind: 'card_payment', bank: 'BM', last4: l4[1], cur: am[1].toUpperCase(), amount: num(am[2]), party: '', loose: true };
+    }
+
+    // ---------- Other Egyptian banks (CIB, NBE, QNB, Mashreq, …) ----------
+    if (!/HSBC|BM (credit|debit|prepaid|meeza) card|Banque Misr|بنك مصر/i.test(b) || (addr && egBank('', addr))) {
+      var eg = parseEgypt(b, addr);
+      if (eg) return eg;
     }
 
     // ---------- InstaPay (English or Arabic; wording varies, so read it loosely) ----------
@@ -264,7 +388,7 @@
     var txs = [], unknown = [], statements = [], declined = [];
 
     all.forEach(function (m) {
-      var p = parseCustom(state, String(m.body || '').replace(/\s+/g, ' ').trim()) || parseSms(m.body);
+      var p = parseCustom(state, String(m.body || '').replace(/\s+/g, ' ').trim()) || parseSms(m.body, m.address);
       if (!p) return;
       var id = hash((m.body || '').replace(/\s+/g, ' ').trim() + '|' + Math.floor((m.date || 0) / 60000));
       if (seen[id]) return; seen[id] = 1;
@@ -721,6 +845,6 @@
     return { txs: txs.slice().reverse(), apps: apps, subs: subs, moves: moves, cards: cardList, cardMap: cards, people: ledgers, peopleMap: lmap, gameyas: gameyas, sharedTotal: sharedTotal, unknown: unknown, declined: declined, totals: totals };
   }
 
-  var api = { moveTools: moveTools, MOVE_TOOLS: MOVE_TOOLS, parseCustom: parseCustom, appName: appName, parseSms: parseSms, compute: compute, defaultState: defaultState, mergeState: mergeState, hash: hash, parseYmd: parseYmd };
+  var api = { BANK_NAMES: BANK_NAMES, parseEgypt: parseEgypt, moveTools: moveTools, MOVE_TOOLS: MOVE_TOOLS, parseCustom: parseCustom, appName: appName, parseSms: parseSms, compute: compute, defaultState: defaultState, mergeState: mergeState, hash: hash, parseYmd: parseYmd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CT = api;
 })(this);
