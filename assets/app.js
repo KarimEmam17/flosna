@@ -96,7 +96,7 @@
   function cardLabel(c) { return (c.name ? c.name + ' · ' : '') + c.bank + ' •' + c.last4; }
   function daysText(n) { if (n == null) return ''; if (n === 0) return 'today'; if (n === 1) return 'tomorrow'; if (n < 0) return (-n) + ' days late'; return 'in ' + n + ' days'; }
   var PERIOD = { weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Every 3 months', yearly: 'Yearly' };
-  var PURPOSE = { paid: 'Paid you back', card: 'Paid you back', lent: 'Money you lent', gift: 'Gift (not counted)', review: 'Needs a label', ignore: 'Not counted' };
+  var PURPOSE = { paid: 'Paid you back', card: 'Paid you back', lent: 'Money you lent', gift: 'Gift (not counted)', review: 'Needs a label', ignore: 'Not counted', payout: "Gam'eya payout" };
 
   // ---------- SMS ----------
   function readSms(showToast) {
@@ -289,6 +289,7 @@
       '<div class="big num" style="color:' + (owes ? 'var(--aly)' : 'var(--good)') + '">' + money(Math.abs(l.balance)) + '</div>' +
       '<div class="sub">Charges on your cards + money you lent − what they paid back' + (p.from ? ' · since ' + dlong(CT.parseYmd(p.from)) : '') + (p.opening ? ' · opening ' + fmt(p.opening) : '') + '</div>' +
       '<div class="stats"><div class="stat"><div class="l">Charges + lent</div><div class="v num">' + money(l.chargesTotal + l.lent, 'EGP', 0) + '</div></div><div class="stat"><div class="l">Paid back</div><div class="v num" style="color:var(--good)">' + money(l.paid, 'EGP', 0) + '</div></div></div></div>';
+    h += personMonths(l);
     if (l.review) h += '<div class="notice"><span>' + l.review + ' transfer(s) to ' + esc(p.name) + ' need a label.</span><button class="btn small ghost" data-act="reviewPerson" data-id="' + p.id + '">Review</button></div>';
     // what this person uses: tracked apps (Cursor, Apple…) — everything else stays yours
     var U = function (x) { return String(x).toUpperCase().replace(/\s+/g, ' '); };
@@ -349,6 +350,32 @@
     p.apps = apps;
   }
 
+  // month by month: what they owed (tracked apps + gam'eya installments + money lent) and what they paid
+  function personMonths(l) {
+    var p = l.person, from = CT.parseYmd(p.from), M = {}, mk = function (t) { var d = new Date(t); return d.getFullYear() * 12 + d.getMonth(); };
+    var add = function (t, k, v) { var m = mk(t); M[m] = M[m] || { owed: 0, paid: 0, gam: 0 }; M[m][k] += v; };
+    l.charges.forEach(function (t) { add(t.time, 'owed', t.egp); });
+    l.sent.forEach(function (t) { if (t.purpose === 'lent' && !t.beforeFrom && !t.hidden) add(t.time, 'owed', t.egp); });
+    l.payments.forEach(function (t) { if ((t.purpose === 'paid' || t.purpose === 'card') && !t.hidden) add(t.time, 'paid', t.egp); });
+    l.manual.forEach(function (m) { var t = CT.parseYmd(m.date); add(t, m.kind === 'payment' ? 'paid' : 'owed', m.amount); });
+    (l.gam || []).forEach(function (G) { G.sched.forEach(function (x) { if (x.past && (!from || x.time >= from)) { add(x.time, 'owed', G.amount); add(x.time, 'gam', G.amount); } if (x.netted && (!from || x.time >= from)) add(x.time, 'paid', x.netted); }); });
+    var keys = Object.keys(M).map(Number).sort(function (a, b) { return a - b; });
+    if (!keys.length) return '';
+    var h = '';
+    // payments long before anything you track (they paid for other things back then): offer to start counting later
+    var owedKeys = keys.filter(function (k) { return M[k].owed > 0; });
+    if (!p.from && owedKeys.length && keys[0] < owedKeys[0]) {
+      var early = keys.filter(function (k) { return k < owedKeys[0]; }).reduce(function (a, k) { return a + M[k].paid; }, 0);
+      var fk = owedKeys[0], fd = new Date(Math.floor(fk / 12), fk % 12, 1);
+      if (early > 0) h += '<div class="notice" style="margin-top:10px"><span>' + esc(p.name) + ' paid you <b class="num">' + money(early, 'EGP', 0) + '</b> before ' + MON[fd.getMonth()] + ' ' + fd.getFullYear() + ', when nothing tracked started. If those payments were for other things, count from ' + MON[fd.getMonth()] + ' ' + fd.getFullYear() + '.</span><button class="btn small ghost" data-act="setFrom" data-id="' + p.id + '" data-from="' + ymd(fd.getTime()) + '">Count from ' + MON[fd.getMonth()] + '</button></div>';
+    }
+    var bal = Number(p.opening || 0), rows = [];
+    keys.forEach(function (k) { if (from && new Date(Math.floor(k / 12), k % 12 + 1, 1).getTime() <= from) return; bal += M[k].owed - M[k].paid; rows.push({ k: k, m: M[k], bal: bal }); });
+    h += '<div class="section-title">Month by month</div><div class="list" style="padding:4px 10px"><table class="months"><tr><th>Month</th><th>Owed</th><th>Paid</th><th>Balance</th></tr>' +
+      rows.slice(-12).reverse().map(function (r) { var d = new Date(Math.floor(r.k / 12), r.k % 12, 1); return '<tr><td>' + MON[d.getMonth()] + ' ' + String(d.getFullYear()).slice(2) + '</td><td class="num">' + fmt(r.m.owed, 0) + (r.m.gam ? '<br><span class="muted" style="font-size:11px">incl. gam\'eya ' + fmt(r.m.gam, 0) + '</span>' : '') + '</td><td class="num" style="color:var(--good)">' + fmt(r.m.paid, 0) + '</td><td class="num">' + (r.bal >= 0 ? '' : '−') + fmt(Math.abs(r.bal), 0) + '</td></tr>'; }).join('') +
+      '</table><div class="muted" style="font-size:12px;margin:6px 2px">Owed = tracked apps + gam\'eya installments + money you lent. Balance above 0 = they owe you.</div></div>';
+    return h;
+  }
   function personEditSheet(id) {
     var p = id ? (state.people.filter(function (x) { return x.id === id; })[0] || {}) : { name: '', names: [], rules: [], from: '', opening: 0, payLag: false };
     var h = '<h2>' + (id ? 'Edit ' + esc(p.name) : 'Add a shared person') + '</h2><div class="subt">A partner, family member or friend who uses your credit cards.</div>';
@@ -885,7 +912,7 @@
     if (cfg.raise.on && si.learnedRaise != null) h += '<div class="muted" style="font-size:12px;margin-top:4px">Your last annual increase (' + MON[si.lastRaise.getMonth()] + ' ' + si.lastRaise.getFullYear() + ') looks like about <b>' + (si.learnedRaise >= 0 ? '+' : '') + (Math.round(si.learnedRaise * 10) / 10) + '%</b>' + (si.foreign ? ' in ' + cur : '') + '. The usual salary uses only the months since then.</div>';
     if (!cfg.raise.on) h += '<div class="muted" style="font-size:12px;margin-top:4px">Get an annual increase (in Egypt usually January, June or July)? Add it in <button class="muted" style="text-decoration:underline;font-size:12px" data-act="salaryEdit">Set up</button> so the forecast includes it.</div>';
     if (cfg.learned || si.lh || si.lp) h += '<div class="muted" style="font-size:12px;margin-top:4px">“Learned” = worked out from what actually reached your account (after tax). The usual salary is the middle of your last ' + si.normals + ' months without bonuses, so an increase shows up quickly.</div>';
-    if (si.hintMonths.length) h += '<div class="notice" style="margin-top:8px"><span>Your salary was higher than usual in <b>' + si.hintMonths.map(function (m) { return MON[m - 1]; }).join(', ') + '</b>. If that\'s a bonus, add those months in Set up so the forecast includes it.</span><button class="btn small ghost" data-act="salaryEdit">Set up</button></div>';
+    if (si.hintMonths.length) h += '<div class="notice" style="margin-top:8px"><span>Your salary was higher than usual in <b>' + si.hintMonths.map(function (m) { return MON[m - 1]; }).join(', ') + '</b>. That looks like a performance bonus.</span><button class="btn small" data-act="perfFromHint" data-m="' + si.hintMonths.join(',') + '">Add as performance bonus</button></div>';
     h += '<div class="kv" style="margin-top:8px"><span>Next 12 months ≈</span><b class="num">' + money(Math.round(si.yearTotal / 100) * 100, 'EGP', 0) + '</b></div>';
     h += '<table class="months" style="margin-top:6px"><tr><th>Month</th><th>Expected</th><th></th></tr>';
     si.plan.forEach(function (p) {
@@ -1235,7 +1262,7 @@
     } else {
       if (state.people.length) {
         h += field(t.kind === 'acct_out' ? 'Is this money to a shared person?' : 'Is this a payment from a shared person?', seg('tperson', [['none', 'No']].concat(state.people.map(function (p) { return [p.id, p.name]; })), t.person || 'none'));
-        var opts = t.kind === 'acct_out' ? [['lent', 'Money I lent'], ['gift', 'Gift (not counted)'], ['review', 'Decide later']] : [['paid', 'Paying me back'], ['ignore', 'Not counted']];
+        var opts = t.kind === 'acct_out' ? [['lent', 'Money I lent'], ['payout', "Gam'eya payout"], ['gift', 'Gift (not counted)'], ['review', 'Decide later']] : [['paid', 'Paying me back'], ['ignore', 'Not counted']];
         h += field('What is it?', seg('purpose', opts, t.purpose && t.purpose !== 'card' && opts.some(function (o2) { return o2[0] === t.purpose; }) ? t.purpose : opts[0][0]));
       }
     }
@@ -1485,6 +1512,13 @@
       case 'salaryEdit': salarySheet(); break;
       case 'pickCharges': pick.q = ''; pickSheet(el.dataset.id); break;
       case 'trackApps': trackSheet(el.dataset.id); break;
+      case 'perfFromHint': {
+        state.salary = state.salary || {};
+        var pm = el.dataset.m.split(',').map(Number).filter(Boolean), cur = state.salary.perf || { kind: 'pct', value: 10, months: [] };
+        cur.on = true; cur.months = (cur.on && cur.months && cur.months.length && state.salary.perf && state.salary.perf.on ? cur.months : []).concat(pm).filter(function (x, i, a) { return a.indexOf(x) === i; }).sort(function (a, b) { return a - b; });
+        state.salary.perf = cur; state.salary.learnBonus = true; save(); render(); toast('Performance bonus added: ' + cur.months.map(function (m) { return MON[m - 1]; }).join(', ')); break;
+      }
+      case 'setFrom': { var pf = state.people.filter(function (x) { return x.id === el.dataset.id; })[0]; if (pf) { pf.from = el.dataset.from; save(); render(); toast('Counting from ' + el.dataset.from); } break; }
       case 'trackSave': {
         var tapps = [].slice.call(sh.querySelectorAll('input[data-papp]')).filter(function (i) { return i.checked; }).map(function (i) { return i.getAttribute('data-papp'); });
         setTracked(el.dataset.id, tapps); save(); closeSheet(); render(); toast('Saved'); break;

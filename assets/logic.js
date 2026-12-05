@@ -700,34 +700,6 @@
       }
     });
 
-    // ---- Ledger per person ----
-    var ledgers = people.map(function (p) {
-      return { person: p, id: p.id, charges: [], payments: [], sent: [], manual: [], chargesTotal: 0, paid: 0, lent: 0, review: 0 };
-    });
-    var lmap = {};
-    ledgers.forEach(function (l) { lmap[l.id] = l; });
-    txs.forEach(function (t) {
-      if (!t.person || t.hidden || t.beforeFrom) return;
-      var l = lmap[t.person]; if (!l) return;
-      if (t.kind === 'purchase') { l.charges.push(t); l.chargesTotal += t.egp; return; }
-      if (t.kind === 'acct_out') {
-        l.sent.push(t);
-        if (t.purpose === 'lent') l.lent += t.egp;
-        if (t.purpose === 'review') l.review++;
-        return;
-      }
-      l.payments.push(t);
-      if (t.purpose === 'paid' || t.purpose === 'card') l.paid += t.egp;
-    });
-    (state.manual || []).forEach(function (m) {
-      var l = lmap[m.person]; if (!l) return;
-      var from = parseYmd(l.person.from);
-      if (from && parseYmd(m.date) < from) return;
-      l.manual.push(m);
-      if (m.kind === 'charge') l.chargesTotal += m.amount;
-      else if (m.kind === 'lent') l.lent += m.amount;
-      else if (m.kind === 'payment') l.paid += m.amount;
-    });
     // ---- Gam'eya (rotating savings group): yours, or run through you for a shared person ----
     // g = {id, name, amount (monthly installment), months, start:'yyyy-mm', dueDay, turns:[1-based month numbers you/they get paid],
     //      owner:'me'|personId, payTo:'name on your transfers', ticks:{'yyyy-mm':{paid:bool, got:bool}}}
@@ -756,13 +728,71 @@
       var next = sched.filter(function (x) { return !x.past || (!x.paid); })[0] || null;
       var nextTurn = sched.filter(function (x) { return x.turn && !x.got; })[0] || null;
       return { g: g, id: g.id, name: g.name || "Gam'eya", owner: g.owner || 'me', amount: amt, months: n, total: amt * n, payout: payout, sched: sched,
-        paidSum: paidSum, dueSum: dueSum, gotSum: gotSum, behind: Math.max(0, dueSum - paidSum), next: next, nextTurn: nextTurn, done: sched.every(function (x) { return x.past; }) };
+        paidSum: paidSum, dueSum: dueSum, gotSum: gotSum, behind: Math.max(0, dueSum - paidSum), next: next, nextTurn: nextTurn, done: sched.every(function (x) { return x.past; }), netted: 0, payoutTxs: [] };
     }).filter(Boolean);
+    // a payout you hand to a shared person (their turn): find your transfer to them around that month —
+    // the full payout, or the payout minus that month's installment (they keep it instead of paying it)
+    gameyas.forEach(function (G) {
+      if (G.owner === 'me' || !pmap[G.owner]) return;
+      var near = function (v, target) { return target > 0 && Math.abs(v - target) <= Math.max(50, target * 0.03); };
+      G.sched.forEach(function (x) {
+        if (!x.turn) return;
+        var cand = txs.filter(function (t) {
+          var o = state.overrides[t.id] || {};
+          return t.kind === 'acct_out' && !t.hidden && t.person === G.owner && !t.gamPayout && (!o.purpose || o.purpose === 'payout') &&
+            Math.abs(t.time - x.time) <= 35 * DAY && (near(t.egp, x.payout) || near(t.egp, x.payout - G.amount));
+        }).sort(function (p1, p2) { return Math.abs(p1.time - x.time) - Math.abs(p2.time - x.time); })[0];
+        if (!cand) return;
+        cand.purpose = 'payout'; cand.gamPayout = G.id; G.payoutTxs.push(cand);
+        if ((G.g.ticks || {})[x.ym] == null || (G.g.ticks[x.ym] || {}).got == null) x.got = true;
+        if (near(cand.egp, x.payout - G.amount) && !near(cand.egp, x.payout)) { x.netted = G.amount; G.netted += G.amount; }
+      });
+      G.gotSum = G.sched.filter(function (x) { return x.turn && x.got; }).reduce(function (a, x) { return a + x.payout; }, 0);
+      G.nextTurn = G.sched.filter(function (x) { return x.turn && !x.got; })[0] || null;
+    });
+    // manual "Gam'eya payout" label on a transfer
+    txs.forEach(function (t) { if (t.kind === 'acct_out' && t.person && t.purpose === 'payout' && !t.gamPayout) t.gamPayout = 'manual'; });
+
+
+    // ---- Ledger per person ----
+    var ledgers = people.map(function (p) {
+      return { person: p, id: p.id, charges: [], payments: [], sent: [], manual: [], chargesTotal: 0, paid: 0, lent: 0, review: 0 };
+    });
+    var lmap = {};
+    ledgers.forEach(function (l) { lmap[l.id] = l; });
+    txs.forEach(function (t) {
+      if (!t.person || t.hidden || t.beforeFrom) return;
+      var l = lmap[t.person]; if (!l) return;
+      if (t.kind === 'purchase') { l.charges.push(t); l.chargesTotal += t.egp; return; }
+      if (t.kind === 'acct_out') {
+        l.sent.push(t);
+        if (t.purpose === 'lent') l.lent += t.egp;
+        if (t.purpose === 'review') l.review++;
+        return;
+      }
+      l.payments.push(t);
+      if (t.purpose === 'paid' || t.purpose === 'card') l.paid += t.egp;
+    });
+    (state.manual || []).forEach(function (m) {
+      var l = lmap[m.person]; if (!l) return;
+      var from = parseYmd(l.person.from);
+      if (from && parseYmd(m.date) < from) return;
+      l.manual.push(m);
+      if (m.kind === 'charge') l.chargesTotal += m.amount;
+      else if (m.kind === 'lent') l.lent += m.amount;
+      else if (m.kind === 'payment') l.paid += m.amount;
+    });
     // a gam'eya you run for a shared person: each installment due is something they owe you
     gameyas.forEach(function (G) {
       var l = lmap[G.owner]; if (!l) return;
       l.gam = (l.gam || []).concat([G]);
-      l.chargesTotal += G.dueSum;
+      var from = parseYmd(l.person.from);
+      var due = G.sched.filter(function (x) { return x.past && (!from || x.time >= from); }).length * G.amount;
+      l.gamDue = (l.gamDue || 0) + due;
+      l.chargesTotal += due;
+      // installments they kept out of their payout count as paid
+      var net = G.sched.filter(function (x) { return x.netted && (!from || x.time >= from); }).length * G.amount;
+      l.netted = (l.netted || 0) + net; l.paid += net;
     });
 
     ledgers.forEach(function (l) {
