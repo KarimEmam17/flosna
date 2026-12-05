@@ -1451,6 +1451,7 @@
   function closeSheet(instant) {
     if (!sheetOpen) return;
     var s = sheetOpen; sheetOpen = null;
+    if (s.onClose) s.onClose();
     if (instant) { s.scrim.remove(); s.sh.remove(); return; }
     s.scrim.classList.remove('show'); s.sh.classList.remove('show');
     setTimeout(function () { s.scrim.remove(); s.sh.remove(); }, 250);
@@ -1950,6 +1951,10 @@
       case 'resetYes': state = CT.defaultState(); save(); closeSheet(); render(); break;
       case 'close': closeSheet(); break;
       case 'setTheme': state.theme = el.dataset.id; save(); applyTheme(); render(); toast(themeById(state.theme).name); break;
+      case 'styleOpen': styleSheet(); break;
+      case 'stylePreview': stylePick = el.dataset.id; state.theme = stylePick; applyTheme(); el.parentNode.querySelectorAll('.stylebtn').forEach(function (b) { b.classList.toggle('on', b === el); }); return;
+      case 'styleBack': closeSheet(); break;
+      case 'styleUse': if (sheetOpen) sheetOpen.onClose = null; state.theme = stylePick || state.theme; save(); applyTheme(); closeSheet(); render(); toast(themeById(state.theme).name); break;
       case 'editExp': expSheet(); break;
       case 'addExp': { state.expenses = readExpSheet(sh); state.expenses.push({ name: '', amount: 0, match: '' }); expSheet(); break; }
       case 'delExp': { var L = readExpSheet(sh); var keep = []; sh.querySelectorAll('[data-en]').forEach(function (n, j) { if (String(j) !== el.dataset.i) keep.push(j); }); state.expenses = L.filter(function (x, j) { return keep.indexOf(j) >= 0; }); save(); expSheet(); break; }
@@ -2040,14 +2045,23 @@
     document.documentElement.style.colorScheme = t.base || t.dark ? 'dark' : 'light';
     if (A && A.setBars) A.setBars(t.base ? '#0a1230' : (t.sw && !t.dark ? t.sw[0] : (t.sw ? t.sw[0] : '#000000')), !t.base && !t.dark);
   }
+  function swatchBg(t) { var sw = t.sw || ['#333', '#666', '#999']; return 'linear-gradient(135deg,' + sw[0] + ' 0 45%,' + sw[1] + ' 45% 75%,' + sw[2] + ' 75%)'; }
   function styleSection() {
-    var cur = state.theme || 'glass';
-    var h = '<div class="section-title">Style <span class="muted" style="text-transform:none;letter-spacing:0">' + esc(themeById(cur).name) + '</span></div><div class="stylegrid">';
-    (window.THEMES || []).forEach(function (t) {
-      var sw = t.sw || ['#333', '#666', '#999'];
-      h += '<button class="stylebtn' + (t.id === cur ? ' on' : '') + '" data-act="setTheme" data-id="' + t.id + '"><span class="swatch" style="background:linear-gradient(135deg,' + sw[0] + ' 0 45%,' + sw[1] + ' 45% 75%,' + sw[2] + ' 75%)"></span><span class="sn">' + esc(t.name) + '</span></button>';
-    });
-    return h + '</div>';
+    var t = themeById(state.theme || 'glass');
+    return '<div class="section-title">Style</div><button class="list" data-act="styleOpen" style="display:flex;width:100%;align-items:center;gap:14px;padding:14px 16px;text-align:left">' +
+      '<span style="width:64px;height:40px;border-radius:10px;flex:none;background:' + swatchBg(t) + '"></span><span style="flex:1"><b>' + esc(t.name) + '</b><br><span class="muted" style="font-size:12.5px">' + (window.THEMES || []).length + ' styles</span></span><span class="muted">Change ›</span></button>';
+  }
+  // pick a style: tap to preview, "Use this style" keeps it, Back (or closing) restores the old one
+  var stylePick = null;
+  function styleSheet() {
+    var orig = state.theme || 'glass';
+    stylePick = orig;
+    var grid = (window.THEMES || []).map(function (t) {
+      return '<button class="stylebtn' + (t.id === orig ? ' on' : '') + '" data-act="stylePreview" data-id="' + t.id + '"><span class="swatch" style="background:' + swatchBg(t) + '"></span><span class="sn">' + esc(t.name) + '</span></button>';
+    }).join('');
+    openSheet('<h2>Choose a style</h2><div class="subt">Tap one to try it. Nothing changes until you tap “Use this style”.</div><div class="stylegrid">' + grid + '</div>' +
+      '<div class="btnrow mt" style="position:sticky;bottom:-26px;margin:0 -18px -26px;padding:12px 18px 26px;background:var(--panel);box-shadow:0 -8px 18px rgba(0,0,0,.18)"><button class="btn ghost" data-act="styleBack">Back</button><button class="btn" data-act="styleUse">Use this style</button></div>');
+    sheetOpen.onClose = function () { state.theme = orig; applyTheme(); };
   }
 
   // ---------- start ----------
