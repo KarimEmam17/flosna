@@ -211,7 +211,7 @@
     data.people.forEach(function (l) {
       var p = l.person;
       h += '<button class="item" data-act="openPerson" data-id="' + p.id + '"><div class="appicon" style="border-radius:50%;background:' + appGrad(p.name) + '">' + esc(initials(p.name)) + '</div>' +
-        '<div class="mid"><div class="t">' + esc(p.name) + '</div><div class="s"><span>' + l.charges.length + ' charges · ' + l.payments.length + ' payments</span>' + (l.review ? '<span class="pill warn">' + l.review + ' to label</span>' : '') + '</div></div>' +
+        '<div class="mid"><div class="t">' + esc(p.name) + '</div><div class="s"><span>' + l.charges.length + ' charges · ' + l.payments.length + ' payments' + ((p.cards || []).length ? ' · ' + p.cards.length + ' card' + (p.cards.length > 1 ? 's' : '') : '') + ((p.apps || []).length ? ' · ' + p.apps.length + ' sub' + (p.apps.length > 1 ? 's' : '') : '') + '</span>' + (l.review ? '<span class="pill warn">' + l.review + ' to label</span>' : '') + '</div></div>' +
         '<div class="amt num ' + (l.balance < 0 ? 'plus' : '') + '">' + fmt(Math.abs(l.balance)) + '<small>' + (l.balance >= 0 ? 'owes you' : 'you owe') + '</small></div></button>';
     });
     return h + '</div>';
@@ -225,13 +225,15 @@
       '<div class="stats"><div class="stat"><div class="l">Charges + lent</div><div class="v num">' + money(l.chargesTotal + l.lent, 'EGP', 0) + '</div></div><div class="stat"><div class="l">Paid back</div><div class="v num" style="color:var(--good)">' + money(l.paid, 'EGP', 0) + '</div></div></div></div>';
     if (l.review) h += '<div class="notice"><span>' + l.review + ' transfer(s) to ' + esc(p.name) + ' need a label.</span><button class="btn small ghost" data-act="reviewPerson" data-id="' + p.id + '">Review</button></div>';
     h += '<div class="btnrow mt"><button class="btn small" data-act="addManual" data-kind="payment" data-person="' + p.id + '">+ Paid me</button><button class="btn small ghost" data-act="addManual" data-kind="charge" data-person="' + p.id + '">+ Charge</button><button class="btn small ghost" data-act="addManual" data-kind="lent" data-person="' + p.id + '">+ Lent</button></div>';
+    var pc = (p.cards || []).map(function (k) { return data.cardMap[k]; }).filter(Boolean);
+    if (pc.length) h += '<div class="section-title">Their cards</div><div class="list" style="padding:2px 14px">' + pc.map(function (c) { var sp = l.charges.filter(function (t) { return t.cardKey === c.key; }).reduce(function (a, t) { return a + t.egp; }, 0); return '<div class="kv"><span>' + esc(c.bank) + ' •' + esc(c.last4) + '</span><span class="num">' + money(sp, 'EGP', 0) + ' charged</span></div>'; }).join('') + '</div>';
     var pSubs = data.subs.filter(function (x) { return x.owner === p.id && x.active; });
     if (pSubs.length) {
       h += '<div class="section-title">Their subscriptions <span class="muted num" style="text-transform:none;letter-spacing:0">' + money(pSubs.reduce(function (a, x) { return a + x.perMonth; }, 0), 'EGP', 0) + ' / month</span></div>';
       h += '<div class="tilegrid">' + pSubs.map(function (x) { return appTile(x, Math.round((x.next - new Date().setHours(0, 0, 0, 0)) / 86400000)); }).join('') + '</div>';
     }
     var mine = function (k) { return l.manual.filter(function (m) { return m.kind === k; }).map(manualRow).join(''); };
-    h += '<div class="section-title">Charges on your cards <span class="muted num">' + money(l.chargesTotal) + '</span></div><div class="list">' + ((l.charges.slice().reverse().map(txRow).join('') + mine('charge')) || '<div class="empty">None yet. Open any purchase and choose “' + esc(p.name) + '”, or add shop names in Edit.</div>') + '</div>';
+    h += '<div class="section-title">Charges on your cards <span class="muted num">' + money(l.chargesTotal) + '</span></div><div class="list">' + ((l.charges.slice().reverse().map(txRow).join('') + mine('charge')) || '<div class="empty">None yet. In Edit, tick the cards and subscriptions that are theirs or add shop names — or open any purchase and choose “' + esc(p.name) + '”.</div>') + '</div>';
     h += '<div class="section-title">Paid you back <span class="muted num">' + money(l.paid) + '</span></div><div class="list">' + ((l.payments.slice().reverse().map(txRow).join('') + mine('payment')) || '<div class="empty">No payments found. Add the name their bank transfers show in Edit.</div>') + '</div>';
     var sent = l.sent.slice().reverse().map(txRow).join('') + mine('lent');
     if (sent) h += '<div class="section-title">Money you sent them</div><div class="list">' + sent + '</div>';
@@ -243,6 +245,24 @@
     h += field('Name', '<input id="pn" value="' + esc(p.name) + '" placeholder="e.g. Sara (wife)">');
     h += field('Names on their bank transfers (comma separated) — their payments to you are matched by these', '<input id="pnames" value="' + esc((p.names || []).join(', ')) + '" placeholder="e.g. SARA AHMED, سارة أحمد">');
     h += field('Shops / apps that are always theirs (comma separated)', '<input id="prules" value="' + esc((p.rules || []).join(', ')) + '" placeholder="e.g. APPLE.COM, NETFLIX">');
+    var owners = {};
+    state.people.forEach(function (o) { (o.cards || []).forEach(function (k) { owners['c:' + k] = o; }); (o.apps || []).forEach(function (a) { owners['a:' + a.toUpperCase()] = o; }); });
+    var chk = function (attr, val, label, sub, on, taken) {
+      return '<label class="kv" style="cursor:pointer"><span>' + label + (sub ? '<br><span class="muted" style="font-size:12px">' + sub + '</span>' : '') + '</span><input type="checkbox" style="width:auto" ' + attr + '="' + esc(val) + '" ' + (on ? 'checked' : '') + '></label>' + (taken ? '' : '');
+    };
+    var cl = data.cards.filter(function (c) { return !c.isAccount; });
+    if (cl.length) {
+      h += '<div class="label" style="margin:12px 0 4px;font-size:13px">Cards they use — every purchase on a ticked card is theirs (e.g. a supplementary card)</div><div class="list" style="padding:2px 14px">';
+      cl.forEach(function (c) { var ow = owners['c:' + c.key]; h += chk('data-pcard', c.key, esc(c.bank) + ' •' + esc(c.last4) + (c.name ? ' · ' + esc(c.name) : ''), ow && ow.id !== p.id ? 'now: ' + esc(ow.name) : '', (p.cards || []).indexOf(c.key) >= 0); });
+      h += '</div>';
+    }
+    var apps = {}; data.subs.forEach(function (x) { if (!apps[x.app]) apps[x.app] = x; });
+    var al = Object.keys(apps);
+    if (al.length) {
+      h += '<div class="label" style="margin:12px 0 4px;font-size:13px">Subscriptions that are theirs</div><div class="list" style="padding:2px 14px">';
+      al.forEach(function (a) { var x = apps[a], ow = owners['a:' + a.toUpperCase()]; h += chk('data-papp', a, esc(x.label || a), money(x.amount, x.cur) + ' · ' + PERIOD[x.period] + (ow && ow.id !== p.id ? ' · now: ' + esc(ow.name) : '') + (x.active ? '' : ' · ended'), (p.apps || []).some(function (y) { return y.toUpperCase() === a.toUpperCase(); })); });
+      h += '</div>';
+    }
     h += '<div class="stats">' + field('Count from (optional)', '<input id="pfrom" type="date" value="' + esc(p.from || '') + '">') + field('They owed you then', '<input id="popen" type="number" inputmode="decimal" value="' + (p.opening || 0) + '">') + '</div>';
     h += '<label style="display:flex;gap:10px;align-items:center;margin:10px 0;font-size:14px"><input type="checkbox" id="plag" style="width:auto" ' + (p.payLag ? 'checked' : '') + '> They usually pay a month\'s charges during the next month</label>';
     h += '<div class="btnrow mt"><button class="btn" data-act="personSave" data-id="' + (id || '') + '">Save</button>' + (id ? '<button class="btn danger" data-act="personDel" data-id="' + id + '">Remove</button>' : '') + '</div>';
@@ -1007,7 +1027,15 @@
         if (!nm) { toast('Enter a name'); break; }
         var list = function (sel) { return sh.querySelector(sel).value.split(',').map(function (x) { return x.trim(); }).filter(Boolean); };
         var pid = el.dataset.id || ('p' + Date.now().toString(36));
-        var rec = { id: pid, name: nm, names: list('#pnames'), rules: list('#prules'), from: sh.querySelector('#pfrom').value, opening: parseFloat(sh.querySelector('#popen').value) || 0, payLag: sh.querySelector('#plag').checked };
+        var picked = function (attr) { return [].slice.call(sh.querySelectorAll('input[' + attr + ']')).filter(function (i) { return i.checked; }).map(function (i) { return i.getAttribute(attr); }); };
+        var old = state.people.filter(function (x) { return x.id === pid; })[0] || {};
+        var hasCardUI = !!sh.querySelector('input[data-pcard]'), hasAppUI = !!sh.querySelector('input[data-papp]');
+        var rec = { id: pid, name: nm, names: list('#pnames'), rules: list('#prules'), cards: hasCardUI ? picked('data-pcard') : (old.cards || []), apps: hasAppUI ? picked('data-papp') : (old.apps || []), from: sh.querySelector('#pfrom').value, opening: parseFloat(sh.querySelector('#popen').value) || 0, payLag: sh.querySelector('#plag').checked };
+        state.people.forEach(function (x) {
+          if (x.id === pid) return;
+          x.cards = (x.cards || []).filter(function (k) { return rec.cards.indexOf(k) < 0; });
+          x.apps = (x.apps || []).filter(function (a) { return !rec.apps.some(function (b) { return b.toUpperCase() === a.toUpperCase(); }); });
+        });
         state.people = state.people.filter(function (x) { return x.id !== pid; }).concat([rec]);
         save(); closeSheet(); sharedId = pid; tab = 'shared'; render(); toast('Saved'); break;
       }
@@ -1017,7 +1045,7 @@
         var pr = buildPeople().filter(function (x) { return x.key === el.dataset.key; })[0];
         closeSheet(true);
         var newId = 'p' + Date.now().toString(36);
-        state.people.push({ id: newId, name: pr ? pr.name : el.dataset.key, names: [el.dataset.key], rules: [], from: '', opening: 0, payLag: false });
+        state.people.push({ id: newId, name: pr ? pr.name : el.dataset.key, names: [el.dataset.key], rules: [], cards: [], apps: [], from: '', opening: 0, payLag: false });
         save(); personEditSheet(newId); break;
       }
       case 'range': spendRange = el.dataset.f; render(); break;
@@ -1034,9 +1062,19 @@
         if (!sb) break;
         openSheet('<div style="display:flex;gap:14px;align-items:center;margin-bottom:12px"><div style="width:64px;height:64px;border-radius:16px;display:grid;place-items:center;font-size:24px;font-weight:700;background:' + (pic(sb.app) ? '#fff url(' + pic(sb.app) + ') center/cover' : appGrad(sb.app)) + '">' + (pic(sb.app) ? '' : esc(initials(sb.app))) + '</div><div><h2>' + esc(sb.label) + '</h2><div class="subt" style="margin:0">' + PERIOD[sb.period] + (sb.active ? ' · next ' + dlong(sb.next) : ' · ended') + (sb.owner !== 'me' ? ' · ' + esc(personName(sb.owner)) : '') + '</div></div></div>' +
           '<div class="list" style="padding:2px 14px;margin-bottom:12px"><div class="kv"><span>Now</span><b class="num">' + money(sb.amount, sb.cur) + '</b></div><div class="kv"><span>Since ' + dlong(sb.first.time) + '</span><b class="num">' + money(sb.paidTotal) + ' · ' + sb.count + ' payments</b></div>' + (sb.priceChanged ? '<div class="kv"><span>Price changed over time</span><span>✓</span></div>' : '') + '</div>' +
+          (state.people.length ? '<div class="label" style="font-size:13px;margin-bottom:4px">Whose subscription is this?</div><div class="seg" style="margin-bottom:12px">' + [['me', 'Me']].concat(state.people.map(function (pp) { return [pp.id, pp.name]; })).map(function (o) { return '<button class="' + (sb.owner === o[0] ? 'on' : '') + '" data-act="subOwner" data-app="' + esc(sb.app) + '" data-id="' + esc(o[0]) + '" data-key="' + esc(sb.id) + '">' + esc(o[1]) + '</button>'; }).join('') + '</div>' : '') +
           '<div class="btnrow" style="margin-bottom:12px"><label class="btn ghost small" style="flex:1">Choose picture<input type="file" accept="image/*" data-iconfor="' + esc(sb.app) + '" style="display:none"></label>' + (pic(sb.app) ? '<button class="btn danger small" data-act="delIcon" data-app="' + esc(sb.app) + '">Remove picture</button>' : '') + '</div>' +
           '<div class="list">' + sb.txs.slice().reverse().map(txRow).join('') + '</div><div class="muted mt" style="font-size:12.5px">Not a subscription? Open a charge and choose “No”.</div>');
         break;
+      }
+      case 'subOwner': {
+        var ap = el.dataset.app.toUpperCase();
+        state.people.forEach(function (x) { x.apps = (x.apps || []).filter(function (a) { return a.toUpperCase() !== ap; }); });
+        var tg = state.people.filter(function (x) { return x.id === el.dataset.id; })[0];
+        if (tg) tg.apps.push(el.dataset.app);
+        // clear per-charge owner choices on this subscription so the new choice applies to every payment
+        data.txs.forEach(function (t) { if (t.app && t.app.toUpperCase() === ap && state.overrides[t.id]) delete state.overrides[t.id].owner; });
+        save(); closeSheet(true); render(); toast(tg ? 'Now ' + tg.name + '\'s' : 'Now yours'); break;
       }
       case 'addManual': manualSheet(el.dataset.kind, null, el.dataset.person); break;
       case 'manual': manualSheet(null, state.manual.filter(function (m) { return m.id === el.dataset.id; })[0]); break;

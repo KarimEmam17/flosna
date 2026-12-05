@@ -17,8 +17,8 @@ It was built for households where a partner, a parent, a sibling or a friend use
 
 - **Cards.** It shows each credit card's limit, what you owe, and what is available. Bills are worked out per month: what you spend from the 1st to the end of a month is due by the 26th/28th of the next month.
 - **Debit account.** It shows your balance, using the last balance the bank sent you plus the transfers since then.
-- **Shared people.** You can add your partner, family or friends who use your cards. Each person gets:
-  - their charges on your cards. You can assign them automatically by shop name (for example `APPLE.COM`) or by hand.
+- **Shared people.** You can add as many partners, family members or friends as you like. Tap **Shared** to see the list, with a button to add someone new. Each person gets:
+  - their charges on your cards, assigned automatically by **card** (tick a supplementary card they use), by **subscription** (tick the subscriptions that are theirs, or choose the owner from any subscription), by **shop name** (for example `APPLE.COM`), or by hand.
   - what they paid you back, matched by the name on their bank transfers.
   - money you lent them.
   - their balance, a "no payment for 35 days" warning, and their subscriptions.

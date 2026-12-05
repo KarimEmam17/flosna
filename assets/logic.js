@@ -188,7 +188,7 @@
       overrides: {},        // txId -> {owner, person, egp, purpose, note, hidden, move}
       manual: [],           // {id, person, kind:'payment'|'charge'|'lent', amount, date, note}
       pasted: [],           // {body, date}
-      people: [],           // shared people: {id, name, names:[], rules:[], from:'yyyy-mm-dd', opening, payLag}
+      people: [],           // shared people: {id, name, names:[], rules:[], cards:[cardKey], apps:[app], from:'yyyy-mm-dd', opening, payLag}
       moveRules: ['MY FAWRY'], // card charges that only move money (cash out), not spending
       moveFeePct: 1,
       groups: {},           // MERCHANT TEXT -> app name chosen by the user
@@ -517,6 +517,8 @@
       if (!t) return null;
       return people.filter(function (p) { return (p.names || []).some(function (n) { return n && t.indexOf(upper(n)) >= 0; }); })[0] || null;
     };
+    var byCard = function (k) { return k ? people.filter(function (p) { return (p.cards || []).indexOf(k) >= 0; })[0] || null : null; };
+    var byApp = function (a) { a = upper(a); return a ? people.filter(function (p) { return (p.apps || []).some(function (x) { return upper(x) === a; }); })[0] || null : null; };
     var byRule = function (m) {
       return people.filter(function (p) { return (p.rules || []).some(function (r) { return r && m.indexOf(upper(r)) >= 0; }); })[0] || null;
     };
@@ -531,7 +533,8 @@
           t.moveFee = Math.round((t.egp - t.egp / (1 + pct / 100)) * 100) / 100;
           t.moved = Math.round((t.egp - t.moveFee) * 100) / 100;
         }
-        var rp = byRule(mm);
+        // who owns it: your manual choice > subscriptions/apps you gave them > their own card (supplementary) > their shop list
+        var rp = byApp(t.app) || byCard(t.cardKey) || byRule(mm);
         t.owner = o.owner || (rp ? rp.id : 'me');
         if (t.owner !== 'me' && !pmap[t.owner]) t.owner = 'me';
         t.autoOwner = !o.owner && t.owner !== 'me';
