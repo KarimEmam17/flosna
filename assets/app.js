@@ -289,6 +289,7 @@
       '<div class="big num" style="color:' + (owes ? 'var(--aly)' : 'var(--good)') + '">' + money(Math.abs(l.balance)) + '</div>' +
       '<div class="sub">Charges on your cards + money you lent − what they paid back' + (p.from ? ' · since ' + dlong(CT.parseYmd(p.from)) : '') + (p.opening ? ' · opening ' + fmt(p.opening) : '') + '</div>' +
       '<div class="stats"><div class="stat"><div class="l">Charges + lent</div><div class="v num">' + money(l.chargesTotal + l.lent, 'EGP', 0) + '</div></div><div class="stat"><div class="l">Paid back</div><div class="v num" style="color:var(--good)">' + money(l.paid, 'EGP', 0) + '</div></div></div></div>';
+    h += '<button class="due" data-act="trackApps" data-id="' + p.id + '" style="width:100%;text-align:left;margin-top:10px"><span>' + (p.from ? 'Tracking from <b>' + dlong(CT.parseYmd(p.from)) + '</b>' + (p.opening ? ' · owed you ' + fmt(p.opening, 0) + ' then' : '') : 'Tracking <b>everything</b> — set an exact start date') + '</span><span class="pill">Change</span></button>';
     h += personMonths(l);
     if (l.review) h += '<div class="notice"><span>' + l.review + ' transfer(s) to ' + esc(p.name) + ' need a label.</span><button class="btn small ghost" data-act="reviewPerson" data-id="' + p.id + '">Review</button></div>';
     // what this person uses: tracked apps (Cursor, Apple…) — everything else stays yours
@@ -337,8 +338,22 @@
   }
   function trackSheet(pid) {
     var p = state.people.filter(function (x) { return x.id === pid; })[0]; if (!p) return;
-    openSheet('<h2>What does ' + esc(p.name) + ' use?</h2><div class="subt">Tick the apps and subscriptions that are ' + esc(p.name) + '\'s (e.g. Cursor, Apple). Every charge from a ticked app counts as theirs; everything else stays yours.</div>' +
-      appChecklist(p) + '<div class="btnrow mt"><button class="btn" data-act="trackSave" data-id="' + pid + '">Save</button></div>');
+    var h = '<h2>What does ' + esc(p.name) + ' use?</h2><div class="subt">Choose when to start counting, their gam\'eya, and the apps that are theirs. Everything else stays yours.</div>';
+    // 1. exact start
+    h += '<div class="list" style="padding:10px 14px;margin-bottom:12px"><div style="font-weight:600;margin-bottom:6px">Start tracking from</div>' +
+      '<div class="stats">' + field('Exact date', '<input id="tfrom" type="date" value="' + esc(p.from || '') + '">') + field('On that day ' + esc(p.name) + ' owed you', '<input id="topen" type="number" inputmode="decimal" value="' + (p.opening || 0) + '">') + '</div>' +
+      '<div class="muted" style="font-size:12px">Charges, payments and gam\'eya months before this date are ignored. Use a minus number if you owed them. Leave the date empty to count everything.</div></div>';
+    // 2. gam'eya
+    var gs = state.gameyas || [];
+    h += '<div class="label" style="margin:4px 0 6px;font-size:13px">Gam\'eya</div><div class="list" style="padding:2px 14px">' +
+      (gs.length ? gs.map(function (g) {
+        var other = g.owner && g.owner !== 'me' && g.owner !== pid ? personName(g.owner) : g.owner === 'me' ? 'yours' : '';
+        return '<label class="kv" style="cursor:pointer"><span>' + esc(g.name || "Gam'eya") + '<br><span class="muted" style="font-size:12px">' + fmt(g.amount, 0) + ' / month · ' + g.months + ' months from ' + esc(g.start) + (other && g.owner !== pid ? ' · now ' + esc(other) : '') + '</span></span><input type="checkbox" style="width:auto" data-pgam="' + g.id + '"' + (g.owner === pid ? ' checked' : '') + '></label>';
+      }).join('') : '<div class="kv"><span class="muted">No gam\'eya yet</span></div>') + '</div>' +
+      '<button class="btn small ghost mt" data-act="gamEdit" data-owner="' + pid + '">+ New gam\'eya for ' + esc(p.name) + '</button>';
+    // 3. apps
+    h += appChecklist(p) + '<div class="btnrow mt"><button class="btn" data-act="trackSave" data-id="' + pid + '">Save</button></div>';
+    openSheet(h);
   }
   function setTracked(pid, apps) {
     var p = state.people.filter(function (x) { return x.id === pid; })[0]; if (!p) return;
@@ -397,7 +412,7 @@
   // ----- Gam'eya (rotating savings group) -----
   function gamOwnerName(G) { return G.owner === 'me' ? 'You' : personName(G.owner); }
   function gamRow(G) {
-    var nx = G.nextTurn, sub = G.done ? 'finished' : (G.behind ? '<span class="pill warn">' + fmt(G.behind, 0) + ' behind</span>' : 'up to date') + (nx ? ' · payout ' + MON[new Date(nx.time).getMonth()] + ' ' + new Date(nx.time).getFullYear() : '');
+    var nx = G.nextTurn, sub = G.done ? 'finished' : (G.behind && (G.owner === 'me' || G.g.payTo) ? '<span class="pill warn">' + fmt(G.behind, 0) + ' behind</span>' : G.owner === 'me' || G.g.payTo ? 'up to date' : 'month ' + Math.min(G.months, G.sched.filter(function (x) { return x.past; }).length) + ' of ' + G.months) + (nx ? ' · payout ' + MON[new Date(nx.time).getMonth()] + ' ' + new Date(nx.time).getFullYear() : '');
     return '<button class="item" data-act="openGam" data-id="' + G.id + '"><div class="appicon" style="border-radius:14px;background:' + appGrad(G.name) + '">🤝</div><div class="mid"><div class="t">' + esc(G.name) + ' <span class="pill' + (G.owner === 'me' ? '' : ' aly') + '">' + esc(gamOwnerName(G)) + '</span></div><div class="s"><span>' + fmt(G.amount, 0) + ' / month · ' + G.months + ' months · ' + sub + '</span></div></div><div class="amt num">' + fmt(G.payout, 0) + '<small>payout</small></div></button>';
   }
   function gamSection(list, title) {
@@ -1521,7 +1536,14 @@
       case 'setFrom': { var pf = state.people.filter(function (x) { return x.id === el.dataset.id; })[0]; if (pf) { pf.from = el.dataset.from; save(); render(); toast('Counting from ' + el.dataset.from); } break; }
       case 'trackSave': {
         var tapps = [].slice.call(sh.querySelectorAll('input[data-papp]')).filter(function (i) { return i.checked; }).map(function (i) { return i.getAttribute('data-papp'); });
-        setTracked(el.dataset.id, tapps); save(); closeSheet(); render(); toast('Saved'); break;
+        setTracked(el.dataset.id, tapps);
+        var tp = state.people.filter(function (x) { return x.id === el.dataset.id; })[0];
+        if (tp) { tp.from = sh.querySelector('#tfrom').value; tp.opening = parseFloat(sh.querySelector('#topen').value) || 0; }
+        [].slice.call(sh.querySelectorAll('input[data-pgam]')).forEach(function (i) {
+          var g = state.gameyas.filter(function (x) { return x.id === i.getAttribute('data-pgam'); })[0]; if (!g) return;
+          if (i.checked) g.owner = el.dataset.id; else if (g.owner === el.dataset.id) g.owner = 'me';
+        });
+        save(); closeSheet(); render(); toast('Saved'); break;
       }
       case 'untrack': {
         var pp0 = state.people.filter(function (x) { return x.id === el.dataset.id; })[0]; if (!pp0) break;
