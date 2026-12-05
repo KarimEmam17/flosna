@@ -190,7 +190,8 @@
       pasted: [],           // {body, date}
       gameyas: [],
       people: [],           // shared people: {id, name, names:[], rules:[], cards:[cardKey], apps:[app], from:'yyyy-mm-dd', opening, payLag}
-      moveRules: ['MY FAWRY'], // card charges that only move money (cash out), not spending
+      moveRules: [],           // extra shop names that only move money (custom, uses moveFeePct)
+      moveTools: null,         // money-move apps (see MOVE_TOOLS); null = use the presets
       moveFeePct: 1,
       groups: {},           // MERCHANT TEXT -> app name chosen by the user
       contacts: {},         // person name -> {tag, note}
@@ -203,6 +204,23 @@
       theme: 'glass',
       lastSync: 0
     };
+  }
+
+  // Apps people use to move money from a credit card (cash out / pay another card). Charges to these are not spending.
+  var MOVE_TOOLS = [
+    { id: 'fawry', name: 'Fawry', match: ['MY FAWRY', 'FAWRY'], fee: 1, on: true },
+    { id: 'vodafone', name: 'Vodafone Cash', match: ['VODAFONE CASH', 'VODAFONECASH', 'VF CASH', 'VFCASH', 'VF-CASH', 'فودافون كاش'], fee: 1, on: true },
+    { id: 'etisalat', name: 'e& cash (Etisalat Cash)', match: ['ETISALAT CASH', 'ETISALATCASH', 'E& CASH', 'E&CASH', 'E& MONEY', 'اتصالات كاش'], fee: 1, on: true },
+    { id: 'orange', name: 'Orange Cash', match: ['ORANGE CASH', 'ORANGE MONEY', 'اورنج كاش'], fee: 1, on: true },
+    { id: 'wepay', name: 'WE Pay', match: ['WE PAY', 'WEPAY'], fee: 1, on: true },
+    { id: 'masary', name: 'Masary', match: ['MASARY', 'مصاري'], fee: 1, on: false },
+    { id: 'aman', name: 'Aman', match: ['AMAN E-PAY', 'AMAN HOLDING', 'AMAN PAY'], fee: 1, on: false },
+    { id: 'damen', name: 'Damen', match: ['DAMEN'], fee: 1, on: false }
+  ];
+  function moveTools(state) {
+    var list = state.moveTools || MOVE_TOOLS.map(function (t) { return JSON.parse(JSON.stringify(t)); });
+    if ((state.moveRules || []).length) list = list.concat([{ id: 'custom', name: 'Other', match: state.moveRules, fee: Number(state.moveFeePct) || 0, on: true }]);
+    return list;
   }
 
   function mergeState(s) {
@@ -511,6 +529,7 @@
     });
 
     // ---- Shared people (partner / family): who a transaction belongs to ----
+    var tools = moveTools(state);
     var people = state.people || [], pmap = {};
     people.forEach(function (p) { pmap[p.id] = p; });
     var byName = function (text) {
@@ -528,9 +547,11 @@
       t.person = null; t.purpose = null;
       if (t.kind === 'purchase') {
         var mm = upper(t.merchant);
-        t.isMove = o.move != null ? !!o.move : state.moveRules.some(function (r) { return r && mm.indexOf(upper(r)) >= 0; });
+        var tool = tools.filter(function (x) { return x.on && (x.match || []).some(function (r) { return r && mm.indexOf(upper(r)) >= 0; }); })[0] || null;
+        t.isMove = o.move != null ? !!o.move : !!tool;
         if (t.isMove) {
-          var pct = Number(state.moveFeePct) || 0;
+          t.moveTool = tool ? tool.name : 'Money move';
+          var pct = tool ? Number(tool.fee) || 0 : Number(state.moveFeePct) || 0;
           t.moveFee = Math.round((t.egp - t.egp / (1 + pct / 100)) * 100) / 100;
           t.moved = Math.round((t.egp - t.moveFee) * 100) / 100;
         }
@@ -700,6 +721,6 @@
     return { txs: txs.slice().reverse(), apps: apps, subs: subs, moves: moves, cards: cardList, cardMap: cards, people: ledgers, peopleMap: lmap, gameyas: gameyas, sharedTotal: sharedTotal, unknown: unknown, declined: declined, totals: totals };
   }
 
-  var api = { parseCustom: parseCustom, appName: appName, parseSms: parseSms, compute: compute, defaultState: defaultState, mergeState: mergeState, hash: hash, parseYmd: parseYmd };
+  var api = { moveTools: moveTools, MOVE_TOOLS: MOVE_TOOLS, parseCustom: parseCustom, appName: appName, parseSms: parseSms, compute: compute, defaultState: defaultState, mergeState: mergeState, hash: hash, parseYmd: parseYmd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CT = api;
 })(this);

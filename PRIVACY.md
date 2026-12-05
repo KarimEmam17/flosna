@@ -15,6 +15,6 @@
 
 Your Anthropic API key is stored only in the app's private storage. It is never included in exports or backups.
 
-**Permissions.** `READ_SMS` is used to read bank messages. `INTERNET` is used only for Ask Claude and exchange rates.
+**Permissions.** `READ_SMS` is used to read bank messages. `INTERNET` is used only for Ask Claude and exchange rates. `POST_NOTIFICATIONS` and `RECEIVE_BOOT_COMPLETED` are used for payment reminders, which are scheduled on the phone.
 
 If you publish a fork on Google Play, note that SMS permissions require a Play policy declaration ("SMS-based money management").

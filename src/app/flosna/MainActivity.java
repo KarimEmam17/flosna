@@ -90,6 +90,12 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         if (requestCode == REQ_SMS) js("window.onSmsPermission && window.onSmsPermission()");
+        // first run: also ask once for notifications (payment reminders) on Android 13+
+        if (requestCode == REQ_SMS && android.os.Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("askedNotify", false)
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putBoolean("askedNotify", true).apply();
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 77);
+        }
     }
 
     @Override
@@ -258,6 +264,27 @@ public class MainActivity extends Activity {
                 }
             }).start();
         }
+
+        /** Payment reminders worked out by the app: [{id, title, text, at}] */
+        @JavascriptInterface
+        public void setReminders(String json) { Reminders.set(MainActivity.this, json); }
+
+        /** Ask for notification permission (Android 13+). */
+        @JavascriptInterface
+        public void askNotify() {
+            if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(new Runnable() { public void run() { requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 77); } });
+            }
+        }
+
+        @JavascriptInterface
+        public boolean canNotify() {
+            return android.os.Build.VERSION.SDK_INT < 33 || checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED;
+        }
+
+        /** Shows a sample notification right away. */
+        @JavascriptInterface
+        public void testNotify(String title, String text) { Reminders.show(MainActivity.this, "test", title, text); }
 
         @JavascriptInterface
         public void askClaude(final String id, final String body) {

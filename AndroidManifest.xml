@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="app.flosna"
-    android:versionCode="29"
-    android:versionName="5.2">
+    android:versionCode="30"
+    android:versionName="1.3">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 
     <uses-permission android:name="android.permission.READ_SMS" />
-    <!-- Internet is used only by "Ask Claude": a summary + your question go to the Claude API with your own key -->
+    <!-- Internet: "Ask Claude" (summary + your question, your own key) and exchange rates -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Payment reminders: notifications, and re-scheduling them after a restart -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:label="Flosna"
@@ -25,5 +28,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <receiver android:name=".Reminders" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

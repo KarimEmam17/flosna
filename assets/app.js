@@ -114,10 +114,54 @@
   window.onSmsPermission = function () { readSms(true); };
   window.onAppResume = function () { if (state && Date.now() - (state.lastSync || 0) > 60000) readSms(false); };
 
+  // ---------- Payment reminders (phone notifications) ----------
+  function notifyCfg() { var n = state.notify || {}; return { on: n.on !== false, days: n.days || [3, 1, 0], hour: n.hour != null ? n.hour : 10, subs: !!n.subs }; }
+  function buildReminders() {
+    var cfg = notifyCfg(), out = [], now = Date.now();
+    if (!cfg.on) return out;
+    var at = function (due, daysBefore) { var d = new Date(due); d.setDate(d.getDate() - daysBefore); d.setHours(cfg.hour, 0, 0, 0); return d.getTime(); };
+    var when = function (k) { return k === 0 ? 'today' : k === 1 ? 'tomorrow' : 'in ' + k + ' days'; };
+    var push = function (id, due, title, textFor) {
+      cfg.days.forEach(function (k) { var t = at(due, k); if (t > now) out.push({ id: id + '@' + k, at: t, title: title(k), text: textFor(k) }); });
+      // already late: one reminder at the next reminder hour
+      if (due < now - 86400000 && due > now - 30 * 86400000) { var n = new Date(); n.setHours(cfg.hour, 0, 0, 0); if (n.getTime() <= now) n.setDate(n.getDate() + 1); out.push({ id: id + '@late', at: n.getTime(), title: 'Overdue: ' + title(-1).replace(/^Pay /, ''), text: textFor(-1) }); }
+    };
+    data.cards.forEach(function (c) {
+      if (c.debit || c.isAccount) return;
+      (c.bills || []).forEach(function (b) {
+        if (!(b.remaining > 1)) return;
+        var nm = c.bank + ' •' + c.last4;
+        push('bill:' + c.key + ':' + b.monthStart, b.due, function (k) { return k === 0 ? 'Pay ' + nm + ' today' : k < 0 ? 'Pay ' + nm : nm + ' bill due ' + when(k); },
+          function (k) { return 'EGP ' + fmt(b.remaining, 0) + ' for ' + monthName(b) + ' spending' + (k < 0 ? ' was due ' + dshort(b.due) + '. Pay now to avoid interest and fees.' : ' — pay by ' + dshort(b.due) + '.'); });
+      });
+    });
+    data.gameyas.forEach(function (G) {
+      if (G.owner !== 'me') return;
+      var nx = G.sched.filter(function (x) { return !x.paid; })[0];
+      if (nx) push('gam:' + G.id + ':' + nx.ym, nx.time, function (k) { return k === 0 ? G.name + ' installment due today' : k < 0 ? 'Pay ' + G.name : G.name + ' installment ' + when(k); },
+        function () { return 'EGP ' + fmt(G.amount, 0) + ' for month ' + nx.i + ' of ' + G.months + '.'; });
+      var tn = G.nextTurn;
+      if (tn && tn.time > now) out.push({ id: 'gamturn:' + G.id + ':' + tn.ym, at: at(tn.time, 0), title: G.name + ' payout this month', text: 'Your turn: EGP ' + fmt(tn.payout, 0) + '.' });
+    });
+    if (cfg.subs) data.subs.forEach(function (x) {
+      if (!x.active || x.owner !== 'me' || !x.next) return;
+      var t = at(x.next, 1); if (t > now) out.push({ id: 'sub:' + x.id, at: t, title: x.label + ' renews tomorrow', text: money(x.amount, x.cur) + ' on your card.' });
+    });
+    out.sort(function (a, b) { return a.at - b.at; });
+    return out.slice(0, 40);
+  }
+  var lastRemJson = '';
+  function syncReminders() {
+    if (!A || !A.setReminders) return;
+    var j = JSON.stringify(buildReminders());
+    if (j !== lastRemJson) { lastRemJson = j; try { A.setReminders(j); } catch (e) {} }
+  }
+
   // ---------- render ----------
   var subByKey = {};
   function render() {
     data = CT.compute(state, sms);
+    syncReminders();
     subByKey = {}; data.subs.forEach(function (x) { subByKey[x.key] = x; });
     document.querySelectorAll('nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === tab); });
     $('#title').textContent = { cards: 'Cards', spending: 'Spending', advisor: 'Advisor', people: 'People', shared: 'Shared', activity: 'Activity', settings: 'Settings' }[tab];
@@ -334,7 +378,7 @@
     chips += '<span>' + dshort(t.time) + '</span>';
     if (t.person && t.kind === 'purchase') chips += '<span class="pill aly">' + esc(personName(t.person)) + (t.autoOwner ? ' · auto' : '') + '</span>';
     if (t.person && t.kind !== 'purchase') chips += '<span class="pill ' + (t.purpose === 'review' ? 'warn' : 'aly') + '">' + esc(personName(t.person)) + ' · ' + (PURPOSE[t.purpose] || '') + '</span>';
-    if (t.isMove) chips += '<span class="pill warn">Money move · fee ' + fmt(t.moveFee) + '</span>';
+    if (t.isMove) chips += '<span class="pill warn">' + esc(t.moveTool || 'Money move') + ' · fee ' + fmt(t.moveFee) + '</span>';
     if (t.cashback) chips += '<span class="pill good">Cashback</span>';
     if (t.debit) chips += '<span class="pill">Debit</span>';
     if (t.isSub) chips += '<span class="pill blue">' + PERIOD[t.subPeriod] + '</span>';
@@ -426,11 +470,14 @@
       var mvTot = mv.reduce(function (a, t) { return a + t.egp; }, 0), mvFee = mv.reduce(function (a, t) { return a + t.moveFee; }, 0);
       var byCard = {};
       mv.forEach(function (t) { byCard[t.cardKey] = (byCard[t.cardKey] || 0) + t.egp; });
-      h += '<div class="section-title">Money moved (Fawry) <span class="muted num" style="text-transform:none;letter-spacing:0">not spending</span></div>';
+      var byTool = {};
+      mv.forEach(function (t) { var k = t.moveTool || 'Other'; byTool[k] = byTool[k] || { n: 0, sum: 0, fee: 0 }; byTool[k].n++; byTool[k].sum += t.egp; byTool[k].fee += t.moveFee; });
+      h += '<div class="section-title">Money moved <span class="muted num" style="text-transform:none;letter-spacing:0">not spending</span></div>';
       h += '<button class="list" data-act="moves" style="display:block;width:100%;text-align:left;padding:4px 14px">' +
         '<div class="kv"><span>Charged to cards</span><b class="num">' + money(mvTot) + '</b></div>' +
         '<div class="kv"><span>Money you got out</span><b class="num">' + money(mvTot - mvFee) + '</b></div>' +
-        '<div class="kv"><span>Fees paid (' + state.moveFeePct + '%)</span><b class="num" style="color:var(--warn)">' + money(mvFee) + '</b></div>' +
+        '<div class="kv"><span>Fees paid</span><b class="num" style="color:var(--warn)">' + money(mvFee) + '</b></div>' +
+        Object.keys(byTool).map(function (k) { var b = byTool[k]; return '<div class="kv"><span>' + esc(k) + ' · ' + b.n + '×</span><span class="num">' + money(b.sum, 'EGP', 0) + ' <span class="muted" style="font-size:12px">fee ' + fmt(b.fee, 0) + '</span></span></div>'; }).join('') +
         Object.keys(byCard).map(function (k) { var c = data.cardMap[k]; return '<div class="kv"><span>From ' + esc(c ? c.bank + ' •' + c.last4 : k) + '</span><span class="num">' + money(byCard[k]) + '</span></div>'; }).join('') +
         '<div class="kv"><span>' + mv.length + ' moves</span><span style="color:var(--accent)">See all ›</span></div></button>';
     }
@@ -622,6 +669,17 @@
   // ---------- Salary: EGP or linked to a foreign currency, with bonuses ----------
   // state.salary = { cur:'EGP'|'EUR'|..., base:<monthly amount in cur>, rateRule:'prev'|'same', payday:25,
   //   half:{on, months:[6,12], pct:50}, perf:{on, months:[3,9], kind:'pct'|'fixed', value} }
+  function myTools() { if (!state.moveTools) state.moveTools = CT.moveTools({ moveRules: [] }); return state.moveTools; }
+  function toolSheet(i) {
+    var t = i != null && i !== '' ? myTools()[+i] : { name: '', match: [], fee: 1, on: true };
+    var h = '<h2>' + (t.name ? esc(t.name) : 'Add a money-move app') + '</h2><div class="subt">Any app or service you use to take money out of a credit card or pay one card from another.</div>';
+    h += field('Name', '<input id="tn" value="' + esc(t.name) + '" placeholder="e.g. InstaPay wallet, Bee, CIB Smart Wallet">');
+    h += field('How it appears in your bank messages (comma separated)', '<input id="tm" value="' + esc((t.match || []).join(', ')) + '" placeholder="e.g. BEE, SMART WALLET">');
+    h += field('Fee it takes (%)', '<input id="tf" type="number" inputmode="decimal" value="' + esc(t.fee) + '">');
+    h += '<div class="btnrow mt"><button class="btn" data-act="toolSave" data-i="' + (i != null ? i : '') + '">Save</button>' + (i != null && i !== '' ? '<button class="btn danger" data-act="toolDel" data-i="' + i + '">Delete</button>' : '') + '</div>';
+    openSheet(h);
+  }
+
   function salCfg() {
     var s = state.salary || {};
     return { cur: s.cur || 'EGP', base: +s.base || 0, rateRule: s.rateRule || 'prev', payday: +s.payday || 25,
@@ -930,9 +988,17 @@
       field('Sender names that mean salary / income (comma separated)', '<input data-set="incomeNames" value="' + esc((state.incomeNames || []).join(', ')) + '">') + '</div>';
     h += '<div class="section-title">Teach a new message format <button data-act="parserEdit">+ Add</button></div><div class="list" style="padding:4px 14px">' +
       ((state.customParsers || []).map(function (c, i) { return '<div class="kv"><span>' + esc(c.name || 'Format ' + (i + 1)) + ' <span class="pill">' + esc(c.kind) + '</span></span><button class="muted" data-act="parserEdit" data-i="' + i + '">Edit</button></div>'; }).join('') || '<div class="kv"><span class="muted">For banks Flosna doesn\'t read yet</span></div>') + '</div>';
-    h += '<div class="section-title">Money moves (not spending)</div><div class="list" style="padding:4px 14px 14px">' +
-      field('Shop names that mean moving money (comma separated)', '<input data-set="moveRules" value="' + esc(state.moveRules.join(', ')) + '">') +
-      field('Fee they take (%)', '<input type="number" inputmode="decimal" data-set="moveFeePct" value="' + esc(state.moveFeePct) + '">') + '</div>';
+    var nc = notifyCfg(), up = buildReminders().filter(function (r) { return r.id.indexOf('@late') < 0; });
+    h += '<div class="section-title">Payment reminders</div><div class="list" style="padding:4px 14px 12px">' +
+      '<label class="kv" style="cursor:pointer"><span>Notify me when a card bill or gam\'eya installment is due</span><input type="checkbox" style="width:auto" data-act="notifyOn" ' + (nc.on ? 'checked' : '') + '></label>' +
+      '<div class="label" style="font-size:13px;margin:8px 0 4px">Remind me</div><div style="display:flex;flex-wrap:wrap;gap:6px">' + [[7, '7 days before'], [3, '3 days before'], [1, '1 day before'], [0, 'On the day']].map(function (o) { return '<button class="chip' + (nc.days.indexOf(o[0]) >= 0 ? ' on' : '') + '" data-act="notifyDay" data-d="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>' +
+      field('At (hour, 0–23)', '<input type="number" min="0" max="23" data-set="notifyHour" value="' + nc.hour + '">') +
+      '<label class="kv" style="cursor:pointer"><span>Also the day before a subscription renews</span><input type="checkbox" style="width:auto" data-act="notifySubs" ' + (nc.subs ? 'checked' : '') + '></label>' +
+      (A && A.canNotify && !A.canNotify() ? '<div class="notice" style="margin-top:8px"><span>Notifications are blocked for Flosna.</span><button class="btn small ghost" data-act="notifyAsk">Allow</button></div>' : '') +
+      '<div class="muted" style="font-size:12.5px;margin-top:8px">' + (nc.on ? (up.length ? 'Next: <b>' + esc(up[0].title) + '</b> · ' + dlong(up[0].at) + ' ' + hm(up[0].at) + ' (' + up.length + ' planned)' : 'Nothing due soon.') : 'Off') + '</div>' +
+      (A && A.testNotify ? '<button class="btn small ghost mt" data-act="notifyTest">Send a test notification</button>' : '') + '</div>';
+    h += '<div class="section-title">Money-move apps <button data-act="toolEdit">+ Add app</button></div><div class="muted" style="font-size:12.5px;margin:-4px 2px 8px">Card charges to these apps move money (cash out, pay another card) — they are not counted as spending.</div><div class="list" style="padding:4px 14px">' +
+      myTools().map(function (t, i) { return '<div class="kv"><label style="display:flex;gap:10px;align-items:center;flex:1"><input type="checkbox" style="width:auto" data-act="toolToggle" data-i="' + i + '" ' + (t.on ? 'checked' : '') + '><span>' + esc(t.name) + '<br><span class="muted" style="font-size:11.5px">' + esc((t.match || []).join(', ')) + '</span></span></label><span style="display:flex;gap:6px;align-items:center"><input type="number" inputmode="decimal" style="width:64px;padding:6px 8px" data-set="toolFee:' + i + '" value="' + esc(t.fee) + '"><span class="muted">%</span><button class="muted" data-act="toolEdit" data-i="' + i + '">✎</button></span></div>'; }).join('') + '</div>';
     h += '<div class="section-title">Exchange rates (only when the limit change can\'t tell)</div><div class="list" style="padding:4px 14px 14px"><div class="stats" style="grid-template-columns:1fr 1fr 1fr">' +
       ['USD', 'GBP', 'EUR'].map(function (c) { return field(c + ' → EGP', '<input type="number" inputmode="decimal" data-set="rate:' + c + '" value="' + state.rates[c] + '">'); }).join('') + '</div></div>';
     h += '<div class="section-title">Messages</div><div class="list" style="padding:14px"><div class="btnrow"><button class="btn ghost small" data-act="paste">Add messages by paste</button><button class="btn ghost small" data-act="unknown">Not understood (' + data.unknown.length + ')</button></div><button class="btn small mt" style="width:100%" data-act="export">Export all messages (share to WhatsApp / Claude)</button>' +
@@ -1020,7 +1086,7 @@
     if (t.cardKey) h += '<div class="kv"><span>Card</span><b>' + esc(cardLabel(data.cardMap[t.cardKey])) + '</b></div>';
     h += '</div>';
     if (t.kind === 'purchase') {
-      h += field('What is this?', seg('move', [['spend', 'Spending'], ['move', 'Moving money (Fawry / cash out)']], t.isMove ? 'move' : 'spend'));
+      h += field('What is this?', seg('move', [['spend', 'Spending'], ['move', 'Moving money (Fawry, wallet, cash out)']], t.isMove ? 'move' : 'spend'));
       if (t.isMove) h += '<div class="muted" style="font-size:12.5px;margin-top:-4px">About ' + money(t.moved) + ' taken out, ' + money(t.moveFee) + ' fee. Still owed on the card.</div>';
       if (state.people.length) {
         h += field('Whose purchase is this?', seg('owner', [['me', 'Me']].concat(state.people.map(function (p) { return [p.id, p.name]; })), t.owner));
@@ -1233,6 +1299,22 @@
         save(); closeSheet(true); render(); toast(tg ? 'Now ' + tg.name + '\'s' : 'Now yours'); break;
       }
       case 'salaryEdit': salarySheet(); break;
+      case 'notifyOn': state.notify = notifyCfg(); state.notify.on = el.checked; if (el.checked && A && A.askNotify) A.askNotify(); save(); render(); return;
+      case 'notifySubs': state.notify = notifyCfg(); state.notify.subs = el.checked; save(); render(); return;
+      case 'notifyDay': { state.notify = notifyCfg(); var dd = +el.dataset.d, ix = state.notify.days.indexOf(dd); if (ix >= 0) state.notify.days.splice(ix, 1); else state.notify.days.push(dd); save(); render(); break; }
+      case 'notifyAsk': if (A && A.askNotify) A.askNotify(); break;
+      case 'notifyTest': { var r0 = buildReminders()[0]; A.testNotify(r0 ? r0.title : 'Flosna reminders are on', r0 ? r0.text : 'You will get a notice before card bills and gam\'eya installments are due.'); break; }
+      case 'toolToggle': myTools()[+el.dataset.i].on = el.checked; save(); render(); return;
+      case 'toolEdit': toolSheet(el.dataset.i); break;
+      case 'toolSave': {
+        var tn = sh.querySelector('#tn').value.trim(), tm = sh.querySelector('#tm').value.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+        if (!tn || !tm.length) { toast('Enter a name and how it appears'); break; }
+        var rec = { id: 't' + Date.now().toString(36), name: tn, match: tm, fee: parseFloat(sh.querySelector('#tf').value) || 0, on: true };
+        var L = myTools();
+        if (el.dataset.i !== '' && el.dataset.i != null) { rec.id = L[+el.dataset.i].id; rec.on = L[+el.dataset.i].on; L[+el.dataset.i] = rec; } else L.push(rec);
+        save(); closeSheet(); render(); toast('Saved'); break;
+      }
+      case 'toolDel': myTools().splice(+el.dataset.i, 1); save(); closeSheet(); render(); break;
       case 'openGam': gamId = el.dataset.id; tab = 'shared'; window.scrollTo(0, 0); render(); break;
       case 'closeGam': gamId = null; render(); break;
       case 'gamEdit': gamSheet(el.dataset.id); break;
@@ -1407,6 +1489,8 @@
     var v = e.target.value;
     if (k === 'incomeNames') state.incomeNames = v.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
     else if (k === 'claudeModel') state.claudeModel = v;
+    else if (k === 'notifyHour') { state.notify = notifyCfg(); state.notify.hour = Math.max(0, Math.min(23, parseInt(v, 10) || 0)); }
+    else if (k.indexOf('toolFee:') === 0) { myTools()[+k.slice(8)].fee = parseFloat(v) || 0; }
     else if (k === 'moveRules') state.moveRules = v.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
     else if (k === 'moveFeePct') state.moveFeePct = parseFloat(v) || 0;
 
