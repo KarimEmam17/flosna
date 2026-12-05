@@ -23,3 +23,18 @@ jobs:
         with:
           name: Flosna-ios-unsigned-ipa
           path: ios/Flosna-unsigned.ipa
+      - name: Smoke test in the simulator (screenshot printed to the log)
+        run: |
+          set -o pipefail
+          cd ios
+          xcodebuild -project Flosna.xcodeproj -scheme Flosna -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath simbuild CODE_SIGNING_ALLOWED=NO build | tail -5
+          DEV=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k,v in d.items() if 'iOS' in k for x in v if 'iPhone' in x['name']][-1])")
+          xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl install "$DEV" simbuild/Build/Products/Debug-iphonesimulator/Flosna.app
+          xcrun simctl openurl "$DEV" "flosna://add?sender=CIB&text=Your%20credit%20card%20ending%20with%238016%20was%20charged%20for%20EGP%20118.00%20at%20SPINNEYS%20on%2001/12/26%20at%2018:27.%20Card%20available%20limit%20is%20EGP%2024582.00." || true
+          sleep 8
+          xcrun simctl launch "$DEV" app.flosna.ios; sleep 10
+          xcrun simctl io "$DEV" screenshot shot.png
+          sips -Z 560 shot.png --out small.png >/dev/null
+          echo "SCREENSHOT_BEGIN"; base64 -i small.png | tr -d '\n'; echo; echo "SCREENSHOT_END"
