@@ -172,7 +172,20 @@
     $('#main').innerHTML = html;
   }
 
+  var IOS = !!window.FLOSNA_IOS;
+  function iosHelpSheet() {
+    openSheet('<h2>Get bank messages on iPhone</h2><div class="subt">iPhones don\'t let apps read SMS. A Shortcuts automation hands each new bank SMS to Flosna instead — set it up once, it then runs by itself.</div>' +
+      '<ol style="line-height:1.6;padding-left:20px;margin:0 0 12px">' +
+      '<li>Open <b>Shortcuts</b> → <b>Automation</b> → <b>+</b> → <b>Message</b>.</li>' +
+      '<li>Tap <b>Sender</b> and pick your bank (e.g. HSBC, CIB, NBE) — or use <b>Message Contains</b> with a word your bank always sends, like <b>EGP</b> or <b>جم</b>.</li>' +
+      '<li>Choose <b>Run Immediately</b>, then <b>Next</b>.</li>' +
+      '<li>Add the action <b>Add bank message</b> (Flosna). Set <b>Message</b> to <i>Shortcut Input</i>; tap <b>Show more</b> and set <b>Sender</b> to <i>Shortcut Input → Sender</i>.</li>' +
+      '<li>Tap <b>Done</b>. Make one automation per bank.</li></ol>' +
+      '<div class="muted" style="font-size:12.5px;margin-bottom:12px">Older messages: copy them in Messages and use “Add messages by paste”. Messages stay on your iPhone.</div>' +
+      '<div class="btnrow"><button class="btn" data-act="perm">Open Shortcuts</button><button class="btn ghost" data-act="paste">Add messages by paste</button></div>');
+  }
   function permissionNotice() {
+    if (IOS) return sms.length ? '' : '<div class="notice blue"><span>Connect your bank messages with a Shortcuts automation — takes a minute, once.</span><button class="btn small" data-act="iosHelp">Show me</button></div>';
     if (!A || A.hasPermission()) return '';
     return '<div class="notice blue"><span>Allow SMS access so Flosna can read your bank messages. They never leave your phone.</span><button class="btn small" data-act="perm">Allow</button></div>';
   }
@@ -974,9 +987,9 @@
 
   // ----- Settings -----
   function viewSettings() {
-    var perm = A ? (A.hasPermission() ? '<span class="pill good">Allowed</span>' : '<button class="btn small" data-act="perm">Allow</button>') : '<span class="pill">Browser preview</span>';
+    var perm = IOS ? '<button class="btn small ghost" data-act="iosHelp">Set up</button>' : A ? (A.hasPermission() ? '<span class="pill good">Allowed</span>' : '<button class="btn small" data-act="perm">Allow</button>') : '<span class="pill">Browser preview</span>';
     var h = styleSection() + '<div class="section-title">App</div><div class="list" style="padding:4px 14px">' +
-      '<div class="kv"><span>SMS access</span>' + perm + '</div>' +
+      '<div class="kv"><span>' + (IOS ? 'Bank messages from Shortcuts' : 'SMS access') + '</span>' + perm + '</div>' +
       '<div class="kv"><span>Bank messages found</span><b class="num">' + sms.length + '</b></div>' +
       '<div class="kv"><span>Transactions</span><b class="num">' + data.txs.length + '</b></div>' +
       '<div class="kv"><span>Declined (ignored)</span><b class="num">' + data.declined.length + '</b></div></div>';
@@ -1302,6 +1315,7 @@
         save(); closeSheet(true); render(); toast(tg ? 'Now ' + tg.name + '\'s' : 'Now yours'); break;
       }
       case 'salaryEdit': salarySheet(); break;
+      case 'iosHelp': iosHelpSheet(); break;
       case 'notifyOn': state.notify = notifyCfg(); state.notify.on = el.checked; if (el.checked && A && A.askNotify) A.askNotify(); save(); render(); return;
       case 'notifySubs': state.notify = notifyCfg(); state.notify.subs = el.checked; save(); render(); return;
       case 'notifyDay': { state.notify = notifyCfg(); var dd = +el.dataset.d, ix = state.notify.days.indexOf(dd); if (ix >= 0) state.notify.days.splice(ix, 1); else state.notify.days.push(dd); save(); render(); break; }

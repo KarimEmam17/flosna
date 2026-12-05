@@ -76,6 +76,10 @@ Every push to GitHub also builds the APK (see the *Actions* tab â†’ latest run â
 
 Install it by copying the APK to the phone and opening it. Allow "install unknown apps" and then the SMS permission.
 
+## iPhone
+
+There is an iPhone version in [`ios/`](ios/README.md). It uses the same screens and calculations. iOS doesn't let apps read SMS, so a Shortcuts automation hands each bank message to Flosna as it arrives. The **Build iOS** workflow produces an unsigned IPA, which you then sign with your Apple ID (Xcode, or a sideloading tool).
+
 ## Project layout
 
 ```
@@ -85,6 +89,7 @@ assets/logic.js            SMS parsers + all calculations (pure JS, testable in 
 assets/app.js              UI
 assets/themes.js           the 50 visual styles
 tools/samples.js           made-up demo messages
+ios/                       iPhone app (Swift wrapper + Shortcuts action), see ios/README.md
 ```
 
 ## License

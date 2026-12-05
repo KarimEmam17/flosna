@@ -1,0 +1,40 @@
+name: Flosna
+options:
+  bundleIdPrefix: app.flosna
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  Flosna:
+    type: application
+    platform: iOS
+    sources:
+      - path: Flosna
+      - path: ../assets
+        type: folder
+        buildPhase: resources
+    info:
+      path: Flosna/Info.plist
+      properties:
+        CFBundleDisplayName: Flosna
+        CFBundleShortVersionString: "1.4"
+        CFBundleVersion: "1"
+        UILaunchScreen:
+          UIColorName: ""
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        ITSAppUsesNonExemptEncryption: false
+        CFBundleURLTypes:
+          - CFBundleURLName: app.flosna.ios
+            CFBundleURLSchemes: [flosna]
+        LSApplicationQueriesSchemes: [shortcuts]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.flosna.ios
+        MARKETING_VERSION: "1.4"
+        CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_PREVIEWS: NO
