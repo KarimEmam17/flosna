@@ -313,6 +313,8 @@
       manual: [],           // {id, person, kind:'payment'|'charge'|'lent', amount, date, note}
       pasted: [],           // {body, date}
       gameyas: [],
+      plans: [],            // installment plans on your card: {id, owner:'me'|personId, name, amount, months, start:'yyyy-mm', dueDay}
+      fxFee: {},            // foreign-purchase fee % per bank, e.g. {BM: 10}
       people: [],           // shared people: {id, name, names:[], rules:[], cards:[cardKey], apps:[app], from:'yyyy-mm-dd', opening, payLag}
       moveRules: [],           // extra shop names that only move money (custom, uses moveFeePct)
       moveTools: null,         // money-move apps (see MOVE_TOOLS); null = use the presets
@@ -471,7 +473,12 @@
               var delta = prev.available - t.available;
               if (delta > 0 && delta / t.amount > 5 && delta / t.amount < 300) t.egpAuto = Math.round(delta * 100) / 100;
             }
-            if (t.egpAuto == null) t.egpAuto = Math.round(t.amount * (state.rates[t.cur] || 50) * 100) / 100;
+            if (t.egpAuto == null) {
+              // no limit change to read: exchange rate + the bank's foreign-purchase fee (Settings → Foreign purchase fee)
+              var fxPct = Number((state.fxFee || {})[t.bank]) || 0;
+              t.egpAuto = Math.round(t.amount * (state.rates[t.cur] || 50) * (1 + fxPct / 100) * 100) / 100;
+              t.viaRate = true;
+            }
             t.egpEstimated = true;
           }
           if (t.available != null && t.time >= c.availTime) { c.available = t.available; c.availTime = t.time; if (t.interLimit) c.interLimit = t.interLimit; }
@@ -806,6 +813,22 @@
       l.netted = (l.netted || 0) + net; l.paid += net;
     });
 
+    // ---- Installment plans on your card (banks often send no SMS for each installment) ----
+    var plans = (state.plans || []).map(function (pl) {
+      var st = /^(\d{4})-(\d{2})/.exec(pl.start || ''), n = Math.max(1, +pl.months || 1), amt = +pl.amount || 0;
+      if (!st) return null;
+      var sched = [];
+      for (var i = 0; i < n; i++) { var d = new Date(+st[1], +st[2] - 1 + i, Math.min(+pl.dueDay || 1, 28)); sched.push({ i: i + 1, time: d.getTime(), ym: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), past: d.getTime() <= nowT }); }
+      var done = sched.filter(function (x) { return x.past; }).length;
+      return { p: pl, id: pl.id, owner: pl.owner || 'me', name: pl.name || 'Installment', amount: amt, months: n, sched: sched, done: done, left: (n - done) * amt, finished: done >= n, next: sched.filter(function (x) { return !x.past; })[0] || null };
+    }).filter(Boolean);
+    plans.forEach(function (P) {
+      var l = lmap[P.owner]; if (!l) return;
+      var from = parseYmd(l.person.from);
+      var due = P.sched.filter(function (x) { return x.past && (!from || x.time >= from); }).length * P.amount;
+      l.plans = (l.plans || []).concat([P]); l.planDue = (l.planDue || 0) + due; l.chargesTotal += due;
+    });
+
     ledgers.forEach(function (l) {
       l.balance = Math.round((Number(l.person.opening || 0) + l.chargesTotal + l.lent - l.paid) * 100) / 100;
       var last = l.payments.slice().sort(function (a, b) { return b.time - a.time; })[0];
@@ -938,7 +961,7 @@
       trail.reverse();
     }
 
-    return { trail: trail, txs: txs.slice().reverse(), apps: apps, subs: subs, moves: moves, cards: cardList, cardMap: cards, people: ledgers, peopleMap: lmap, gameyas: gameyas, sharedTotal: sharedTotal, unknown: unknown, declined: declined, totals: totals };
+    return { trail: trail, txs: txs.slice().reverse(), apps: apps, subs: subs, moves: moves, cards: cardList, cardMap: cards, people: ledgers, peopleMap: lmap, gameyas: gameyas, plans: plans, sharedTotal: sharedTotal, unknown: unknown, declined: declined, totals: totals };
   }
 
   var api = { upper: upper, BANK_NAMES: BANK_NAMES, parseEgypt: parseEgypt, moveTools: moveTools, MOVE_TOOLS: MOVE_TOOLS, parseCustom: parseCustom, appName: appName, parseSms: parseSms, compute: compute, defaultState: defaultState, mergeState: mergeState, hash: hash, parseYmd: parseYmd };

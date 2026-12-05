@@ -24,6 +24,7 @@ Everything is yours until you say otherwise. On the person's page:
 | Start date | *Tracking from* bar → exact date, plus what they owed you that day | the day your arrangement started |
 | Apps they use | **+ Track an app** | a Netflix, Apple or Cursor subscription they use on your card |
 | A gam'eya you run for them | *What does … use?* → tick it, or **+ New gam'eya for …** | 10,000 a month for 10 months, payout in month 5 |
+| Installment plan on your card | **+ Installment** (amount, months, first month) | a laptop they bought on your card over 11 months |
 | One-off purchases | *or pick single charges* | a dinner they paid for with your card |
 | Money you sent them | in the month page: **Lent**, **Payout** or leave it uncounted | a loan, or their gam'eya payout |
 

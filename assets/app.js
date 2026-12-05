@@ -306,8 +306,9 @@
         '<div style="display:flex;gap:10px;align-items:center"><div class="amt num">' + fmt(r.sum, 0) + '</div><button class="muted" title="Stop tracking" data-act="untrack" data-app="' + esc(r.a) + '" data-id="' + p.id + '">✕</button></div></div>';
     }).join('') : '<div class="empty">Nothing tracked yet. Tap “+ Track an app” and tick what ' + esc(p.name) + ' uses — for example Cursor or Apple.</div>';
     h += '</div><div style="text-align:right;margin-top:6px"><button class="muted" style="font-size:12.5px;text-decoration:underline" data-act="pickCharges" data-id="' + p.id + '">or pick single charges</button></div>';
-    h += '<div class="btnrow mt"><button class="btn small" data-act="addManual" data-kind="payment" data-person="' + p.id + '">+ Paid me</button><button class="btn small ghost" data-act="gamEdit" data-owner="' + p.id + '">+ Gam\'eya</button><button class="btn small ghost" data-act="addManual" data-kind="charge" data-person="' + p.id + '">+ Charge</button><button class="btn small ghost" data-act="addManual" data-kind="lent" data-person="' + p.id + '">+ Lent</button></div>';
+    h += '<div class="btnrow mt"><button class="btn small" data-act="addManual" data-kind="payment" data-person="' + p.id + '">+ Paid me</button><button class="btn small ghost" data-act="gamEdit" data-owner="' + p.id + '">+ Gam\'eya</button><button class="btn small ghost" data-act="planEdit" data-owner="' + p.id + '">+ Installment</button><button class="btn small ghost" data-act="addManual" data-kind="charge" data-person="' + p.id + '">+ Charge</button><button class="btn small ghost" data-act="addManual" data-kind="lent" data-person="' + p.id + '">+ Lent</button></div>';
     if (l.gam && l.gam.length) h += gamSection(l.gam, 'Their gam\'eya');
+    h += planSection(l.plans || [], p.id);
     var pSubs = data.subs.filter(function (x) { return x.owner === p.id && x.active; });
     if (pSubs.length) {
       h += '<div class="section-title">Their subscriptions <span class="muted num" style="text-transform:none;letter-spacing:0">' + money(pSubs.reduce(function (a, x) { return a + x.perMonth; }, 0), 'EGP', 0) + ' / month</span></div>';
@@ -351,7 +352,7 @@
         var other = g.owner && g.owner !== 'me' && g.owner !== pid ? personName(g.owner) : g.owner === 'me' ? 'yours' : '';
         return '<label class="kv" style="cursor:pointer"><span>' + esc(g.name || "Gam'eya") + '<br><span class="muted" style="font-size:12px">' + fmt(g.amount, 0) + ' / month · ' + g.months + ' months from ' + esc(g.start) + (other && g.owner !== pid ? ' · now ' + esc(other) : '') + '</span></span><input type="checkbox" style="width:auto" data-pgam="' + g.id + '"' + (g.owner === pid ? ' checked' : '') + '></label>';
       }).join('') : '<div class="kv"><span class="muted">No gam\'eya yet</span></div>') + '</div>' +
-      '<button class="btn small ghost mt" data-act="gamEdit" data-owner="' + pid + '">+ New gam\'eya for ' + esc(p.name) + '</button>';
+      '<div class="btnrow mt"><button class="btn small ghost" data-act="gamEdit" data-owner="' + pid + '">+ New gam\'eya for ' + esc(p.name) + '</button><button class="btn small ghost" data-act="planEdit" data-owner="' + pid + '">+ Installment plan</button></div>';
     // 3. apps
     h += appChecklist(p) + '<div class="btnrow mt"><button class="btn" data-act="trackSave" data-id="' + pid + '">Save</button></div>';
     openSheet(h);
@@ -369,12 +370,13 @@
   // month by month: what they owed (tracked apps + gam'eya installments + money lent) and what they paid
   function personMonths(l) {
     var p = l.person, from = CT.parseYmd(p.from), M = {}, mk = function (t) { var d = new Date(t); return d.getFullYear() * 12 + d.getMonth(); };
-    var add = function (t, k, v) { var m = mk(t); M[m] = M[m] || { owed: 0, paid: 0, gam: 0 }; M[m][k] += v; };
+    var add = function (t, k, v) { var m = mk(t); M[m] = M[m] || { owed: 0, paid: 0, gam: 0, plan: 0 }; M[m][k] += v; };
     var fromOk = function (t) { return !from || t >= from; };
     l.charges.forEach(function (t) { add(t.time, 'owed', t.egp); });
     l.sent.forEach(function (t) { if (t.purpose === 'lent' && !t.beforeFrom && !t.hidden) add(t.time, 'owed', t.egp); });
     l.payments.forEach(function (t) { if ((t.purpose === 'paid' || t.purpose === 'card') && !t.hidden) add(t.time, 'paid', t.egp); });
     l.manual.forEach(function (m) { var t = CT.parseYmd(m.date); if (fromOk(t)) add(t, m.kind === 'payment' ? 'paid' : 'owed', m.amount); });
+    (l.plans || []).forEach(function (P) { P.sched.forEach(function (x) { if (x.past && (!from || x.time >= from)) { add(x.time, 'owed', P.amount); add(x.time, 'plan', P.amount); } }); });
     (l.gam || []).forEach(function (G) { G.sched.forEach(function (x) { if (x.past && (!from || x.time >= from)) { add(x.time, 'owed', G.amount); add(x.time, 'gam', G.amount); } if (x.netted && (!from || x.time >= from)) add(x.time, 'paid', x.netted); }); });
     var keys = Object.keys(M).map(Number).sort(function (a, b) { return a - b; });
     if (!keys.length) return '';
@@ -389,8 +391,8 @@
     var bal = Number(p.opening || 0), rows = [];
     keys.forEach(function (k) { if (from && new Date(Math.floor(k / 12), k % 12 + 1, 1).getTime() <= from) return; bal += M[k].owed - M[k].paid; rows.push({ k: k, m: M[k], bal: bal }); });
     h += '<div class="section-title">Month by month</div><div class="list" style="padding:4px 10px"><table class="months"><tr><th>Month</th><th>Owed</th><th>Paid</th><th>Balance</th></tr>' +
-      rows.slice(-12).reverse().map(function (r) { var d = new Date(Math.floor(r.k / 12), r.k % 12, 1); return '<tr data-act="monthOpen" data-id="' + p.id + '" data-k="' + r.k + '" style="cursor:pointer"><td>' + MON[d.getMonth()] + ' ' + String(d.getFullYear()).slice(2) + '</td><td class="num">' + fmt(r.m.owed, 0) + (r.m.gam ? '<br><span class="muted" style="font-size:11px">incl. gam\'eya ' + fmt(r.m.gam, 0) + '</span>' : '') + '</td><td class="num" style="color:var(--good)">' + fmt(r.m.paid, 0) + '</td><td class="num">' + (r.bal >= 0 ? '' : '−') + fmt(Math.abs(r.bal), 0) + '</td></tr>'; }).join('') +
-      '</table><div class="muted" style="font-size:12px;margin:6px 2px">Tap a month to see every message behind it, and add or remove items. Owed = tracked apps + gam\'eya installments + money you lent. Balance above 0 = they owe you.</div></div>';
+      rows.slice(-12).reverse().map(function (r) { var d = new Date(Math.floor(r.k / 12), r.k % 12, 1); return '<tr data-act="monthOpen" data-id="' + p.id + '" data-k="' + r.k + '" style="cursor:pointer"><td>' + MON[d.getMonth()] + ' ' + String(d.getFullYear()).slice(2) + '</td><td class="num">' + fmt(r.m.owed, 0) + (r.m.gam ? '<br><span class="muted" style="font-size:11px">incl. gam\'eya ' + fmt(r.m.gam, 0) + '</span>' : '') + (r.m.plan ? '<br><span class="muted" style="font-size:11px">incl. installments ' + fmt(r.m.plan, 0) + '</span>' : '') + '</td><td class="num" style="color:var(--good)">' + fmt(r.m.paid, 0) + '</td><td class="num">' + (r.bal >= 0 ? '' : '−') + fmt(Math.abs(r.bal), 0) + '</td></tr>'; }).join('') +
+      '</table><div class="muted" style="font-size:12px;margin:6px 2px">Tap a month to see every message behind it, and add or remove items. Owed = tracked apps + gam\'eya + installment plans + money you lent. Balance above 0 = they owe you.</div></div>';
     return h;
   }
   // ----- Money trail: cash-outs (Fawry, wallets) and where the cash landed -----
@@ -432,6 +434,7 @@
     var owed = 0, paid = 0, ho = '', hp = '';
     l.charges.filter(function (t) { return inM(t.time); }).forEach(function (t) { owed += t.egp; ho += row(esc(txTitle(t)), dshort(t.time) + ' · ' + esc(t.bank) + ' •' + esc(t.last4) + ' · ' + (t.autoOwner ? 'tracked app' : 'picked by you'), fmt(t.egp, 0), bx('mRemove', t.id, '✕'), t.raw); });
     l.sent.filter(function (t) { return inM(t.time) && t.purpose === 'lent'; }).forEach(function (t) { owed += t.egp; ho += row('Money you lent', dshort(t.time) + ' · to ' + esc(t.party || ''), fmt(t.egp, 0), bx('mRemove', t.id, '✕'), t.raw); });
+    (l.plans || []).forEach(function (P) { P.sched.forEach(function (x) { if (inM(x.time) && x.past) { owed += P.amount; ho += row(esc(P.name) + ' installment', x.i + ' of ' + P.months + ' · installment plan', fmt(P.amount, 0), '<button class="chip" style="padding:4px 10px;font-size:12px" data-act="planEdit" data-id="' + P.id + '">Edit</button>'); } }); });
     (l.gam || []).forEach(function (G) { G.sched.forEach(function (x) { if (inM(x.time) && x.past) { owed += G.amount; ho += row(esc(G.name) + ' installment', 'month ' + x.i + ' of ' + G.months, fmt(G.amount, 0), '<button class="chip" style="padding:4px 10px;font-size:12px" data-act="openGam" data-id="' + G.id + '">Open</button>'); } if (inM(x.time) && x.netted) { paid += x.netted; hp += row('Kept from their gam\'eya payout', 'counts as this month\'s installment', fmt(x.netted, 0), '', '', 'plus'); } }); });
     l.manual.filter(function (m) { return inM(CT.parseYmd(m.date)); }).forEach(function (m) {
       var r = row(esc(m.note || ({ payment: 'Paid you', lent: 'Lent', charge: 'Charge', adjust: 'Balance set by you' })[m.kind]), dshort(CT.parseYmd(m.date)) + ' · added by hand', fmt(m.amount, 0), '<button class="chip" style="padding:4px 10px;font-size:12px" data-act="mManualDel" data-mid="' + m.id + '" data-id="' + pid + '" data-k="' + k + '">✕</button>', '', m.kind === 'payment' ? 'plus' : '');
@@ -460,6 +463,25 @@
     sheetOpen.monthKey = pid + ':' + k;
     if (reopen) { sheetOpen.sh.scrollTop = scrollTop; sheetOpen.sh.classList.add('show'); sheetOpen.scrim.classList.add('show'); }
   }
+  // ----- Installment plans on your card (yours or a shared person's) -----
+  function planSection(list, pid) {
+    var h = '<div class="section-title">Installment plans <button data-act="planEdit" data-owner="' + (pid || 'me') + '">+ Add</button></div><div class="list">';
+    if (!list.length) return h + '<div class="empty">Something bought on your card in installments (تقسيط)? Add it — banks often send no SMS for each installment.</div></div>';
+    return h + list.map(function (P) {
+      return '<button class="item" data-act="planEdit" data-id="' + P.id + '"><div class="appicon" style="background:' + appGrad(P.name) + '">÷</div><div class="mid"><div class="t">' + esc(P.name) + (P.owner !== 'me' && !pid ? ' <span class="pill aly">' + esc(personName(P.owner)) + '</span>' : '') + '</div><div class="s"><span>' + fmt(P.amount, 0) + ' / month · ' + (P.finished ? 'finished' : P.done + ' of ' + P.months + ' paid' + (P.next ? ' · next ' + dshort(P.next.time) : '')) + '</span></div></div><div class="amt num">' + fmt(P.left, 0) + '<small>left</small></div></button>';
+    }).join('') + '</div>';
+  }
+  function planSheet(id, owner) {
+    var g = id ? (state.plans.filter(function (x) { return x.id === id; })[0] || {}) : { name: '', amount: '', months: 12, start: ymd(Date.now()).slice(0, 7), dueDay: 1, owner: owner || 'me' };
+    var h = '<h2>' + (id ? 'Edit installment plan' : 'Add an installment plan') + '</h2><div class="subt">A purchase on your card paid monthly (تقسيط). Each month that passes counts as owed by whoever it belongs to.</div>';
+    h += field('What was bought', '<input id="pln" value="' + esc(g.name || '') + '" placeholder="e.g. Laptop, phone">');
+    h += field('Whose is it?', seg('plow', [['me', 'Mine']].concat(state.people.map(function (p) { return [p.id, p.name]; })), g.owner || 'me'));
+    h += '<div class="stats">' + field('Monthly installment (EGP)', '<input id="pla" type="number" inputmode="decimal" value="' + (g.amount || '') + '">') + field('Number of months', '<input id="plm" type="number" value="' + (g.months || 12) + '">') + '</div>';
+    h += '<div class="stats">' + field('First installment month', '<input id="pls" type="month" value="' + esc(g.start || '') + '">') + field('Day of month', '<input id="pld" type="number" min="1" max="28" value="' + (g.dueDay || 1) + '">') + '</div>';
+    h += '<div class="btnrow mt"><button class="btn" data-act="planSave" data-id="' + (id || '') + '">Save</button>' + (id ? '<button class="btn danger" data-act="planDel" data-id="' + id + '">Delete</button>' : '') + '</div>';
+    openSheet(h);
+  }
+
   // ----- Review a shared person's balance with Claude -----
   var reviewRefs = {}, review = null;
   function reviewData(pid) {
@@ -478,10 +500,12 @@
     reviewRefs = refs;
     return { person: p.name, namesOnTheirTransfers: p.names, trackingFrom: p.from || 'everything', openingBalance: p.opening || 0,
       trackedApps: Object.keys(state.appOwner || {}).filter(function (k) { return state.appOwner[k] === pid; }), gameya: gams,
+      installmentPlans: (l.plans || []).map(function (P) { return { name: P.name, monthly: P.amount, months: P.months, start: P.p.start }; }),
       balanceNow: Math.round(l.balance), owedTotal: Math.round(l.chargesTotal + l.lent), paidTotal: Math.round(l.paid), items: items.sort(function (a, b) { return a.date < b.date ? -1 : 1; }) };
   }
   var REVIEW_SYS = 'You check a shared-money ledger in Flosna, a personal finance app in Egypt (amounts in EGP). The user lends their credit card to a person (partner, family or friend) ' +
     'for some apps/subscriptions, may run a gam\'eya (rotating savings group) for them (monthly installment; on their payout turn the user hands them the pot, sometimes minus that month\'s installment), ' +
+    'may have bought things on the user\'s card in installments (installmentPlans; banks send no SMS for each installment), dollar subscriptions cost a bit more than the rate because of bank fees, ' +
     'and the person pays the user back by bank transfer, often one transfer that covers the gam\'eya installment plus subscriptions. ' +
     'Find mistakes: payments counted that are probably not from this person or not for this, payments from them that are missing (look at other_money_in for their name or regular amounts), ' +
     'transfers to them that should be a loan or a gam\'eya payout, duplicates, and months that do not add up. Be careful and only suggest changes you can justify from the data. ' +
@@ -1160,7 +1184,7 @@
     var si = salaryInfo(), ex = expensesThisMonth();
     var income = si.med || (si.last ? si.last.egp : 0);
     var myGam = data.gameyas.filter(function (G) { return G.owner === 'me' && !G.done; });
-    var gamAmt = myGam.reduce(function (a, G) { return a + G.amount; }, 0);
+    var gamAmt = myGam.reduce(function (a, G) { return a + G.amount; }, 0) + data.plans.filter(function (P) { return P.owner === 'me' && !P.finished; }).reduce(function (a, P) { return a + P.amount; }, 0);
     var fixed = ex.reduce(function (a, x) { return a + x.e.amount; }, 0) + gamAmt;
     var subs = data.subs.filter(function (x) { return x.active && x.owner === 'me'; }).reduce(function (a, x) { return a + x.perMonth; }, 0);
     var today = new Date(), spend3 = 0;
@@ -1171,7 +1195,7 @@
     h += '<div style="margin-top:8px">' +
       '<div class="kv"><span>Income (usual)</span><b class="num" style="color:var(--good)">+' + fmt(income, 0) + '</b></div>' +
       ex.map(function (x) { return '<div class="kv"><span>' + esc(x.e.name) + (x.e.match ? ' <span class="pill ' + (x.left < 1 ? 'good' : 'warn') + '">' + (x.left < 1 ? 'paid' : fmt(x.paid, 0) + ' sent') + '</span>' : '') + '</span><b class="num">−' + fmt(x.e.amount, 0) + '</b></div>'; }).join('') +
-      (gamAmt ? '<div class="kv"><span>Your gam\'eya</span><b class="num">−' + fmt(gamAmt, 0) + '</b></div>' : '') +
+      (gamAmt ? '<div class="kv"><span>Your gam\'eya &amp; installments</span><b class="num">−' + fmt(gamAmt, 0) + '</b></div>' : '') +
       '<div class="kv"><span>Your subscriptions</span><b class="num">−' + fmt(subs, 0) + '</b></div>' +
       '<div class="kv"><span>Usual card spending (3-month average)</span><b class="num">−' + fmt(usual, 0) + '</b></div>' +
       '<div class="kv"><span><b>Left each month</b></span><b class="num" style="color:' + (left > 0 ? 'var(--good)' : 'var(--bad)') + '">' + (left >= 0 ? '' : '−') + fmt(Math.abs(left), 0) + '</b></div></div>';
@@ -1332,6 +1356,10 @@
     h += '<div class="section-title">Shared people <button data-act="goShared">Manage</button></div><div class="list" style="padding:4px 14px">' +
       (state.people.length ? state.people.map(function (p) { return '<div class="kv"><span>' + esc(p.name) + '</span><button class="muted" data-act="personEdit" data-id="' + p.id + '">Edit</button></div>'; }).join('') : '<div class="kv"><span class="muted">Nobody yet</span><button style="color:var(--accent)" data-act="personEdit">+ Add</button></div>') + '</div>';
     h += gamSection(data.gameyas, "Gam'eya");
+    h += planSection(data.plans);
+    var fxBanks = {}; data.txs.forEach(function (t) { if (t.kind === 'purchase' && t.cur !== 'EGP') fxBanks[t.bank] = 1; });
+    if (Object.keys(fxBanks).length) h += '<div class="section-title">Foreign purchase fee</div><div class="list" style="padding:4px 14px 12px"><div class="muted" style="font-size:12px;margin:6px 0">Dollar / euro purchases cost more than the exchange rate: banks add a fee. When the card limit doesn\'t show the real EGP amount, Flosna adds this %. Banks\' fees are often 3–10%; check your statement.</div><div class="stats">' +
+      Object.keys(fxBanks).map(function (b) { return field(esc(bankTitle(b)) + ' (%)', '<input type="number" inputmode="decimal" data-set="fxFee:' + b + '" value="' + esc((state.fxFee || {})[b] || 0) + '">'); }).join('') + '</div></div>';
     h += '<div class="section-title">Income</div><div class="list" style="padding:4px 14px 14px">' +
       field('Sender names that mean salary / income (comma separated)', '<input data-set="incomeNames" value="' + esc((state.incomeNames || []).join(', ')) + '">') + '</div>';
     h += '<div class="section-title">Teach a new message format <button data-act="parserEdit">+ Add</button></div><div class="list" style="padding:4px 14px">' +
@@ -1724,6 +1752,17 @@
       case 'mManualDel': state.manual = state.manual.filter(function (m) { return m.id !== el.dataset.mid; }); save(); data = CT.compute(state, sms); render(); monthSheet(el.dataset.id, +el.dataset.k); return;
       case 'setBalance': balanceSheet(el.dataset.id); break;
       case 'reviewAsk': reviewAsk(el.dataset.id); break;
+      case 'planEdit': planSheet(el.dataset.id, el.dataset.owner); break;
+      case 'planSave': {
+        var pa = parseFloat(sh.querySelector('#pla').value), ps = sh.querySelector('#pls').value;
+        if (!pa || !ps) { toast('Enter the installment and first month'); break; }
+        var plid = el.dataset.id || ('pl' + Date.now().toString(36));
+        var prec = { id: plid, name: sh.querySelector('#pln').value.trim() || 'Installment', owner: segVal(sh, 'plow') || 'me', amount: pa, months: Math.max(1, parseInt(sh.querySelector('#plm').value, 10) || 1), start: ps, dueDay: +sh.querySelector('#pld').value || 1 };
+        state.plans = (state.plans || []).filter(function (x) { return x.id !== plid; }).concat([prec]);
+        save(); closeSheet(); render(); toast('Saved'); break;
+      }
+      case 'planDel': state.plans = state.plans.filter(function (x) { return x.id !== el.dataset.id; }); save(); closeSheet(); render(); break;
+      case 'fxFeeSet': return;
       case 'guide': guideSheet(); break;
       case 'guideDone': state.onboarded = true; save(); closeSheet(); break;
       case 'guideShared': state.onboarded = true; save(); closeSheet(true); tab = 'shared'; sharedId = null; gamId = null; render(); break;
@@ -1980,6 +2019,7 @@
     if (k === 'incomeNames') state.incomeNames = v.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
     else if (k === 'claudeModel') state.claudeModel = v;
     else if (k === 'notifyHour') { state.notify = notifyCfg(); state.notify.hour = Math.max(0, Math.min(23, parseInt(v, 10) || 0)); }
+    else if (k.indexOf('fxFee:') === 0) { state.fxFee = state.fxFee || {}; state.fxFee[k.slice(6)] = parseFloat(v) || 0; }
     else if (k.indexOf('toolFee:') === 0) { myTools()[+k.slice(8)].fee = parseFloat(v) || 0; }
     else if (k === 'moveRules') state.moveRules = v.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
     else if (k === 'moveFeePct') state.moveFeePct = parseFloat(v) || 0;
