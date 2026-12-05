@@ -744,7 +744,7 @@
       }
       var paidSum = sched.filter(function (x) { return x.paid && !x.covered; }).length * amt;
       var dueSum = sched.filter(function (x) { return x.past && !x.covered; }).length * amt;
-      var gotSum = sched.filter(function (x) { return x.turn && x.got; }).reduce(function (a, x) { return a + x.payout; }, 0);
+      var gotSum = sched.filter(function (x) { return x.turn && x.got; }).reduce(function (a, x) { return a + (x.handed || x.payout); }, 0);
       var next = sched.filter(function (x) { return !x.past || (!x.paid); })[0] || null;
       var nextTurn = sched.filter(function (x) { return x.turn && !x.got; })[0] || null;
       return { g: g, id: g.id, name: g.name || "Gam'eya", owner: g.owner || 'me', amount: amt, months: n, total: amt * n, payout: payout, sched: sched,
@@ -768,7 +768,7 @@
         // paying the full pot while the installment is "covered" means they did pay that month's installment separately: nothing to net
         if (!x.covered && near(cand.egp, x.payout - G.amount) && !near(cand.egp, x.payout)) { x.netted = G.amount; G.netted += G.amount; }
       });
-      G.gotSum = G.sched.filter(function (x) { return x.turn && x.got; }).reduce(function (a, x) { return a + x.payout; }, 0);
+      G.gotSum = G.sched.filter(function (x) { return x.turn && x.got; }).reduce(function (a, x) { return a + (x.handed || x.payout); }, 0);
       G.nextTurn = G.sched.filter(function (x) { return x.turn && !x.got; })[0] || null;
     });
     // manual "Gam'eya payout" label on a transfer
