@@ -36,5 +36,5 @@ jobs:
           sleep 8
           xcrun simctl launch "$DEV" app.flosna.ios; sleep 10
           xcrun simctl io "$DEV" screenshot shot.png
-          sips -Z 560 shot.png --out small.png >/dev/null
-          echo "SCREENSHOT_BEGIN"; base64 -i small.png | tr -d '\n'; echo; echo "SCREENSHOT_END"
+          sips -Z 640 -s format jpeg -s formatOptions 60 shot.png --out small.jpg >/dev/null
+          echo "SCREENSHOT_BEGIN"; base64 -i small.jpg | tr -d '\n' | fold -w 900; echo; echo "SCREENSHOT_END"
