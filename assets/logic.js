@@ -679,10 +679,10 @@
           t.moveFee = Math.round((t.egp - t.egp / (1 + pct / 100)) * 100) / 100;
           t.moved = Math.round((t.egp - t.moveFee) * 100) / 100;
         }
-        // who owns it: your manual choice > subscriptions/apps you gave them > their own card (supplementary) > their shop list
+        // who owns it: your choice on the charge > apps you gave them > their shop names; anything else is yours (cards are shared)
         // an app/subscription you assigned explicitly ("Whose subscription is this?") wins over cards and shop names, including "Me"
         var ao = (state.appOwner || {})[upper(t.app)];
-        var rp = ao ? (ao === 'me' ? null : pmap[ao] || null) : (byApp(t.app) || byCard(t.cardKey) || byRule(mm));
+        var rp = ao ? (ao === 'me' ? null : pmap[ao] || null) : (byApp(t.app) || byRule(mm));
         if (t.isMove) rp = null;   // money moves (Fawry, wallets) are yours unless you choose otherwise on the charge
         t.owner = o.owner || (rp ? rp.id : 'me');
         if (t.owner !== 'me' && !pmap[t.owner]) t.owner = 'me';

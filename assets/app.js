@@ -290,6 +290,7 @@
       '<div class="sub">Charges on your cards + money you lent − what they paid back' + (p.from ? ' · since ' + dlong(CT.parseYmd(p.from)) : '') + (p.opening ? ' · opening ' + fmt(p.opening) : '') + '</div>' +
       '<div class="stats"><div class="stat"><div class="l">Charges + lent</div><div class="v num">' + money(l.chargesTotal + l.lent, 'EGP', 0) + '</div></div><div class="stat"><div class="l">Paid back</div><div class="v num" style="color:var(--good)">' + money(l.paid, 'EGP', 0) + '</div></div></div></div>';
     if (l.review) h += '<div class="notice"><span>' + l.review + ' transfer(s) to ' + esc(p.name) + ' need a label.</span><button class="btn small ghost" data-act="reviewPerson" data-id="' + p.id + '">Review</button></div>';
+    h += '<button class="btn mt" style="width:100%" data-act="pickCharges" data-id="' + p.id + '">✓ Pick ' + esc(p.name) + '\'s charges</button>';
     h += '<div class="btnrow mt"><button class="btn small" data-act="addManual" data-kind="payment" data-person="' + p.id + '">+ Paid me</button><button class="btn small ghost" data-act="gamEdit" data-owner="' + p.id + '">+ Gam\'eya</button><button class="btn small ghost" data-act="addManual" data-kind="charge" data-person="' + p.id + '">+ Charge</button><button class="btn small ghost" data-act="addManual" data-kind="lent" data-person="' + p.id + '">+ Lent</button></div>';
     if (l.gam && l.gam.length) h += gamSection(l.gam, 'Their gam\'eya');
     var pc = (p.cards || []).map(function (k) { return data.cardMap[k]; }).filter(Boolean);
@@ -331,14 +332,12 @@
     h += '<div class="label" style="margin:14px 0 2px;font-size:13px">Apps and shops that are theirs</div><div class="muted" style="font-size:12px;margin-bottom:6px">Everything is yours unless you tick it. Ticked ones count as what ' + esc(p.name || 'they') + ' owes you.</div>';
     h += '<input id="pfilter" placeholder="Search apps and shops" style="margin-bottom:6px"><div class="list" id="papps" style="padding:2px 14px;max-height:340px;overflow:auto">' +
       (rows.length ? rows.map(function (r) { return '<label class="kv" data-name="' + esc(r.a.toLowerCase()) + '" style="cursor:pointer"><span>' + esc(r.a) + (r.sub ? ' <span class="pill">subscription</span>' : '') + '<br><span class="muted" style="font-size:12px">' + r.n + ' charge' + (r.n > 1 ? 's' : '') + (r.sum ? ' · ' + money(r.sum, 'EGP', 0) + ' in 6 months' : '') + (r.other ? ' · now ' + esc(r.other) : '') + '</span></span><input type="checkbox" style="width:auto" data-papp="' + esc(r.a) + '"' + (r.mine ? ' checked' : '') + '></label>'; }).join('') : '<div class="empty">No purchases yet.</div>') + '</div>';
-    // Supplementary card: rare, and dangerous if your own card is ticked — keep it out of the way
-    var cl = data.cards.filter(function (c) { return !c.isAccount && !c.debit; });
-    var hasCards = (p.cards || []).length > 0;
+    // Cards they use: shared with you, so nothing is counted automatically — it only narrows the charge picker
+    var cl = data.cards.filter(function (c) { return !c.isAccount; });
     if (cl.length) {
-      h += '<details style="margin:12px 0"' + (hasCards ? ' open' : '') + '><summary class="muted" style="font-size:13px;cursor:pointer">Advanced: a card only they use</summary>' +
-        '<div class="notice" style="margin:8px 0"><span>Only tick a <b>supplementary card that they alone use</b>. Every purchase on a ticked card is counted as theirs — never tick your own card.</span></div><div class="list" style="padding:2px 14px">';
-      cl.forEach(function (c) { var ow = owners['c:' + c.key]; h += chk('data-pcard', c.key, esc(c.bank) + ' •' + esc(c.last4) + (c.name ? ' · ' + esc(c.name) : ''), ow && ow.id !== p.id ? 'now: ' + esc(ow.name) : '', (p.cards || []).indexOf(c.key) >= 0); });
-      h += '</div></details>';
+      h += '<div class="label" style="margin:14px 0 2px;font-size:13px">Cards they use (shared with you)</div><div class="muted" style="font-size:12px;margin-bottom:6px">Nothing is counted just because of the card — it only shows that card first when you pick their charges.</div><div class="list" style="padding:2px 14px">';
+      cl.forEach(function (c) { h += chk('data-pcard', c.key, esc(bankTitle(c.bank)) + ' •' + esc(c.last4) + (c.debit ? ' · debit' : ''), '', (p.cards || []).indexOf(c.key) >= 0); });
+      h += '</div>';
     }
     h += '<div class="stats">' + field('Count from (optional)', '<input id="pfrom" type="date" value="' + esc(p.from || '') + '">') + field('They owed you then', '<input id="popen" type="number" inputmode="decimal" value="' + (p.opening || 0) + '">') + '</div>';
     h += '<label style="display:flex;gap:10px;align-items:center;margin:10px 0;font-size:14px"><input type="checkbox" id="plag" style="width:auto" ' + (p.payLag ? 'checked' : '') + '> They usually pay a month\'s charges during the next month</label>';
@@ -1320,6 +1319,49 @@
     return { name: sh.querySelector('#pname').value.trim(), bank: sh.querySelector('#pbank').value.trim().toUpperCase() || 'BANK', kind: segVal(sh, 'pkind'), regex: sh.querySelector('#pregex').value.trim() };
   }
 
+  // Pick a person's charges one by one (cards are shared, so the user decides per charge)
+  var pick = { card: 'all', months: 3, q: '' };
+  function pickRows(pid) {
+    var since = new Date(); since = new Date(since.getFullYear(), since.getMonth() - pick.months + 1, 1).getTime();
+    return data.txs.filter(function (t) {
+      return t.kind === 'purchase' && !t.isMove && !t.hidden && t.time >= since && (pick.card === 'all' || t.cardKey === pick.card) &&
+        (!pick.q || (txTitle(t) + ' ' + (t.app || '')).toLowerCase().indexOf(pick.q) >= 0);
+    });
+  }
+  function pickList(pid) {
+    var rows = pickRows(pid), h = '', lastM = '';
+    rows.slice(0, 400).forEach(function (t) {
+      var d = new Date(t.time), mk = MON[d.getMonth()] + ' ' + d.getFullYear();
+      if (mk !== lastM) { h += '<div class="muted" style="font-size:12px;margin:10px 2px 4px;text-transform:uppercase;letter-spacing:.06em">' + mk + '</div>'; lastM = mk; }
+      var theirs = t.owner === pid, other = t.owner !== 'me' && !theirs;
+      h += '<label class="kv" style="cursor:pointer;padding:9px 2px"><span style="min-width:0"><span style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(txTitle(t)) + '</span><span class="muted" style="font-size:12px">' + dshort(t.time) + ' · ' + esc(bankTitle(t.bank)) + ' •' + esc(t.last4) + (other ? ' · ' + esc(personName(t.owner)) : '') + (t.isSub ? ' · subscription' : '') + '</span></span>' +
+        '<span style="display:flex;gap:10px;align-items:center"><b class="num">' + fmt(t.egp, 0) + '</b><input type="checkbox" style="width:auto" data-pick="' + t.id + '"' + (theirs ? ' checked' : '') + '></span></label>';
+    });
+    return h || '<div class="empty">No purchases here.</div>';
+  }
+  function pickTotal(pid) { return pickRows(pid).filter(function (t) { return t.owner === pid; }).reduce(function (a, t) { return a + t.egp; }, 0); }
+  function pickSheet(pid) {
+    var p = state.people.filter(function (x) { return x.id === pid; })[0]; if (!p) return;
+    if (pick.card === 'all' && (p.cards || []).length && data.cardMap[p.cards[0]]) pick.card = p.cards[0];
+    var cards = data.cards.filter(function (c) { return !c.isAccount; });
+    var h = '<h2>' + esc(p.name) + '\'s charges</h2><div class="subt">Everything is yours until you tick it. Tick only what ' + esc(p.name) + ' bought.</div>';
+    h += '<div class="chips" data-pickcard style="margin-bottom:6px"><button class="chip' + (pick.card === 'all' ? ' on' : '') + '" data-act="pickCard" data-k="all" data-id="' + pid + '">All cards</button>' +
+      cards.map(function (c) { return '<button class="chip' + (pick.card === c.key ? ' on' : '') + '" data-act="pickCard" data-k="' + c.key + '" data-id="' + pid + '">' + esc(c.bank) + ' •' + esc(c.last4) + '</button>'; }).join('') + '</div>';
+    h += '<div class="chips" style="margin-bottom:6px">' + [[1, 'This month'], [3, '3 months'], [6, '6 months'], [12, '12 months']].map(function (o) { return '<button class="chip' + (pick.months === o[0] ? ' on' : '') + '" data-act="pickMonths" data-m="' + o[0] + '" data-id="' + pid + '">' + o[1] + '</button>'; }).join('') + '</div>';
+    h += '<input id="pickq" data-id="' + pid + '" placeholder="Search shop" value="' + esc(pick.q) + '" style="margin-bottom:6px">';
+    h += '<div class="notice blue" style="margin:4px 0 8px"><span>Ticked in this list: <b class="num" id="picktot">' + money(pickTotal(pid), 'EGP', 0) + '</b></span></div>';
+    h += '<div class="list" id="picklist" style="padding:2px 12px">' + pickList(pid) + '</div>';
+    h += '<div class="muted" style="font-size:12px;margin-top:8px">For something they buy every time (a subscription, an app), tick it under Edit → Apps and shops instead.</div>';
+    h += '<div class="btnrow mt"><button class="btn" data-act="pickDone">Done</button></div>';
+    openSheet(h);
+  }
+  function refreshPick(pid) {
+    var sh = sheetOpen && sheetOpen.sh; if (!sh) return;
+    var L = sh.querySelector('#picklist'), T = sh.querySelector('#picktot');
+    if (L) L.innerHTML = pickList(pid);
+    if (T) T.textContent = money(pickTotal(pid), 'EGP', 0);
+  }
+
   function listSheet(title, items) {
     openSheet('<h2>' + title + '</h2><div class="subt">' + items.length + ' messages</div>' + (items.map(function (u) { return '<div class="raw" style="margin-bottom:8px">' + esc(u.raw) + '<div style="color:var(--dim);margin-top:4px">' + dlong(u.time) + '</div></div>'; }).join('') || '<div class="empty">None</div>'));
   }
@@ -1369,7 +1411,6 @@
         var rec = { id: pid, name: nm, names: list('#pnames'), rules: list('#prules'), cards: hasCardUI ? picked('data-pcard') : (old.cards || []), apps: hasAppUI ? picked('data-papp') : (old.apps || []), from: sh.querySelector('#pfrom').value, opening: parseFloat(sh.querySelector('#popen').value) || 0, payLag: sh.querySelector('#plag').checked };
         state.people.forEach(function (x) {
           if (x.id === pid) return;
-          x.cards = (x.cards || []).filter(function (k) { return rec.cards.indexOf(k) < 0; });
           x.apps = (x.apps || []).filter(function (a) { return !rec.apps.some(function (b) { return b.toUpperCase() === a.toUpperCase(); }); });
         });
         state.appOwner = state.appOwner || {};
@@ -1420,6 +1461,10 @@
         save(); render(); toast(tg ? 'Now ' + tg.name + '\'s' : 'Now yours'); break;
       }
       case 'salaryEdit': salarySheet(); break;
+      case 'pickCharges': pick.q = ''; pickSheet(el.dataset.id); break;
+      case 'pickCard': pick.card = el.dataset.k; el.parentNode.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b === el); }); refreshPick(el.dataset.id); break;
+      case 'pickMonths': pick.months = +el.dataset.m; el.parentNode.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b === el); }); refreshPick(el.dataset.id); break;
+      case 'pickDone': closeSheet(); render(); break;
       case 'ratesAuto': state.ratesAuto = el.checked; save(); if (el.checked) loadRates(true); render(); return;
       case 'ratesRefresh': state.ratesAuto = true; loadRates(true); toast('Getting live rates…'); break;
       case 'iosHelp': iosHelpSheet(); break;
@@ -1582,6 +1627,7 @@
     if (e.key === 'Enter' && e.target.id === 'askIn' && e.target.value.trim()) askClaude(e.target.value.trim());
   });
   document.addEventListener('input', function (e) {
+    if (e.target.id === 'pickq') { pick.q = e.target.value.toLowerCase(); refreshPick(e.target.dataset.id); return; }
     if (e.target.id === 'pfilter') { var q = e.target.value.toLowerCase(); document.querySelectorAll('#papps [data-name]').forEach(function (r) { r.style.display = r.dataset.name.indexOf(q) >= 0 ? '' : 'none'; }); return; }
     if (e.target.id === 'psearch') {
       peopleSearch = e.target.value; var pp = e.target.selectionStart; render();
@@ -1594,6 +1640,15 @@
     }
   });
   document.addEventListener('change', function (e) {
+    if (e.target.dataset && e.target.dataset.pick) {
+      var tid = e.target.dataset.pick, pidp = (document.querySelector('#pickq') || {}).dataset;
+      pidp = pidp ? pidp.id : null; if (!pidp) return;
+      var o = state.overrides[tid] = state.overrides[tid] || {};
+      o.owner = e.target.checked ? pidp : 'me';
+      save(); data = CT.compute(state, sms);
+      var T = document.querySelector('#picktot'); if (T) T.textContent = money(pickTotal(pidp), 'EGP', 0);
+      return;
+    }
     var forApp = e.target.dataset && e.target.dataset.iconfor;
     if (forApp && e.target.files && e.target.files[0]) {
       var fr = new FileReader();
