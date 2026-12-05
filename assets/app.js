@@ -290,11 +290,21 @@
       '<div class="sub">Charges on your cards + money you lent − what they paid back' + (p.from ? ' · since ' + dlong(CT.parseYmd(p.from)) : '') + (p.opening ? ' · opening ' + fmt(p.opening) : '') + '</div>' +
       '<div class="stats"><div class="stat"><div class="l">Charges + lent</div><div class="v num">' + money(l.chargesTotal + l.lent, 'EGP', 0) + '</div></div><div class="stat"><div class="l">Paid back</div><div class="v num" style="color:var(--good)">' + money(l.paid, 'EGP', 0) + '</div></div></div></div>';
     if (l.review) h += '<div class="notice"><span>' + l.review + ' transfer(s) to ' + esc(p.name) + ' need a label.</span><button class="btn small ghost" data-act="reviewPerson" data-id="' + p.id + '">Review</button></div>';
-    h += '<button class="btn mt" style="width:100%" data-act="pickCharges" data-id="' + p.id + '">✓ Pick ' + esc(p.name) + '\'s charges</button>';
+    // what this person uses: tracked apps (Cursor, Apple…) — everything else stays yours
+    var U = function (x) { return String(x).toUpperCase().replace(/\s+/g, ' '); };
+    var tracked = {}; Object.keys(state.appOwner || {}).forEach(function (k) { if (state.appOwner[k] === p.id) tracked[k] = 1; }); (p.apps || []).forEach(function (a) { tracked[U(a)] = 1; });
+    var trows = Object.keys(data.apps).filter(function (a) { return tracked[U(a)]; }).map(function (a) {
+      var L = l.charges.filter(function (t) { return t.app === a; }); var sb = data.subs.filter(function (x) { return x.app === a && x.active; })[0];
+      return { a: a, n: L.length, sum: L.reduce(function (x, t) { return x + t.egp; }, 0), last: L.length ? L[L.length - 1].time : 0, sub: sb };
+    });
+    h += '<div class="section-title">What ' + esc(p.name) + ' uses <button data-act="trackApps" data-id="' + p.id + '">+ Track an app</button></div><div class="list">';
+    h += trows.length ? trows.map(function (r) {
+      return '<div class="item"><div class="appicon" style="background:' + appGrad(r.a) + '">' + esc(initials(r.a)) + '</div><div class="mid"><div class="t">' + esc(r.a) + (r.sub ? ' <span class="pill">' + PERIOD[r.sub.period] + '</span>' : '') + '</div><div class="s"><span>' + r.n + ' charge' + (r.n === 1 ? '' : 's') + (r.last ? ' · last ' + dshort(r.last) : '') + '</span></div></div>' +
+        '<div style="display:flex;gap:10px;align-items:center"><div class="amt num">' + fmt(r.sum, 0) + '</div><button class="muted" title="Stop tracking" data-act="untrack" data-app="' + esc(r.a) + '" data-id="' + p.id + '">✕</button></div></div>';
+    }).join('') : '<div class="empty">Nothing tracked yet. Tap “+ Track an app” and tick what ' + esc(p.name) + ' uses — for example Cursor or Apple.</div>';
+    h += '</div><div style="text-align:right;margin-top:6px"><button class="muted" style="font-size:12.5px;text-decoration:underline" data-act="pickCharges" data-id="' + p.id + '">or pick single charges</button></div>';
     h += '<div class="btnrow mt"><button class="btn small" data-act="addManual" data-kind="payment" data-person="' + p.id + '">+ Paid me</button><button class="btn small ghost" data-act="gamEdit" data-owner="' + p.id + '">+ Gam\'eya</button><button class="btn small ghost" data-act="addManual" data-kind="charge" data-person="' + p.id + '">+ Charge</button><button class="btn small ghost" data-act="addManual" data-kind="lent" data-person="' + p.id + '">+ Lent</button></div>';
     if (l.gam && l.gam.length) h += gamSection(l.gam, 'Their gam\'eya');
-    var pc = (p.cards || []).map(function (k) { return data.cardMap[k]; }).filter(Boolean);
-    if (pc.length) h += '<div class="section-title">Their cards</div><div class="list" style="padding:2px 14px">' + pc.map(function (c) { var sp = l.charges.filter(function (t) { return t.cardKey === c.key; }).reduce(function (a, t) { return a + t.egp; }, 0); return '<div class="kv"><span>' + esc(c.bank) + ' •' + esc(c.last4) + '</span><span class="num">' + money(sp, 'EGP', 0) + ' charged</span></div>'; }).join('') + '</div>';
     var pSubs = data.subs.filter(function (x) { return x.owner === p.id && x.active; });
     if (pSubs.length) {
       h += '<div class="section-title">Their subscriptions <span class="muted num" style="text-transform:none;letter-spacing:0">' + money(pSubs.reduce(function (a, x) { return a + x.perMonth; }, 0), 'EGP', 0) + ' / month</span></div>';
@@ -307,18 +317,8 @@
     if (sent) h += '<div class="section-title">Money you sent them</div><div class="list">' + sent + '</div>';
     return h;
   }
-  function personEditSheet(id) {
-    var p = id ? (state.people.filter(function (x) { return x.id === id; })[0] || {}) : { name: '', names: [], rules: [], from: '', opening: 0, payLag: false };
-    var h = '<h2>' + (id ? 'Edit ' + esc(p.name) : 'Add a shared person') + '</h2><div class="subt">A partner, family member or friend who uses your credit cards.</div>';
-    h += field('Name', '<input id="pn" value="' + esc(p.name) + '" placeholder="e.g. Sara (wife)">');
-    h += field('Names on their bank transfers (comma separated) — their payments to you are matched by these', '<input id="pnames" value="' + esc((p.names || []).join(', ')) + '" placeholder="e.g. SARA AHMED, سارة أحمد">');
-    h += field('Other shop names that are always theirs (optional, comma separated)', '<input id="prules" value="' + esc((p.rules || []).join(', ')) + '" placeholder="e.g. APPLE.COM, NETFLIX">');
-    var owners = {};
-    state.people.forEach(function (o) { (o.cards || []).forEach(function (k) { owners['c:' + k] = o; }); (o.apps || []).forEach(function (a) { owners['a:' + a.toUpperCase()] = o; }); });
-    var chk = function (attr, val, label, sub, on, taken) {
-      return '<label class="kv" style="cursor:pointer"><span>' + label + (sub ? '<br><span class="muted" style="font-size:12px">' + sub + '</span>' : '') + '</span><input type="checkbox" style="width:auto" ' + attr + '="' + esc(val) + '" ' + (on ? 'checked' : '') + '></label>' + (taken ? '' : '');
-    };
-    // Apps and shops: everything is yours unless you tick it here
+  function appChecklist(p) {
+    var h = '';
     var ao = state.appOwner || {}, since = Date.now() - 183 * 86400000, rows = [];
     Object.keys(data.apps).forEach(function (a) {
       var L = data.apps[a].filter(function (t) { return t.kind === 'purchase' && !t.isMove && !t.hidden; });
@@ -332,13 +332,35 @@
     h += '<div class="label" style="margin:14px 0 2px;font-size:13px">Apps and shops that are theirs</div><div class="muted" style="font-size:12px;margin-bottom:6px">Everything is yours unless you tick it. Ticked ones count as what ' + esc(p.name || 'they') + ' owes you.</div>';
     h += '<input id="pfilter" placeholder="Search apps and shops" style="margin-bottom:6px"><div class="list" id="papps" style="padding:2px 14px;max-height:340px;overflow:auto">' +
       (rows.length ? rows.map(function (r) { return '<label class="kv" data-name="' + esc(r.a.toLowerCase()) + '" style="cursor:pointer"><span>' + esc(r.a) + (r.sub ? ' <span class="pill">subscription</span>' : '') + '<br><span class="muted" style="font-size:12px">' + r.n + ' charge' + (r.n > 1 ? 's' : '') + (r.sum ? ' · ' + money(r.sum, 'EGP', 0) + ' in 6 months' : '') + (r.other ? ' · now ' + esc(r.other) : '') + '</span></span><input type="checkbox" style="width:auto" data-papp="' + esc(r.a) + '"' + (r.mine ? ' checked' : '') + '></label>'; }).join('') : '<div class="empty">No purchases yet.</div>') + '</div>';
-    // Cards they use: shared with you, so nothing is counted automatically — it only narrows the charge picker
-    var cl = data.cards.filter(function (c) { return !c.isAccount; });
-    if (cl.length) {
-      h += '<div class="label" style="margin:14px 0 2px;font-size:13px">Cards they use (shared with you)</div><div class="muted" style="font-size:12px;margin-bottom:6px">Nothing is counted just because of the card — it only shows that card first when you pick their charges.</div><div class="list" style="padding:2px 14px">';
-      cl.forEach(function (c) { h += chk('data-pcard', c.key, esc(bankTitle(c.bank)) + ' •' + esc(c.last4) + (c.debit ? ' · debit' : ''), '', (p.cards || []).indexOf(c.key) >= 0); });
-      h += '</div>';
-    }
+    return h;
+  }
+  function trackSheet(pid) {
+    var p = state.people.filter(function (x) { return x.id === pid; })[0]; if (!p) return;
+    openSheet('<h2>What does ' + esc(p.name) + ' use?</h2><div class="subt">Tick the apps and subscriptions that are ' + esc(p.name) + '\'s (e.g. Cursor, Apple). Every charge from a ticked app counts as theirs; everything else stays yours.</div>' +
+      appChecklist(p) + '<div class="btnrow mt"><button class="btn" data-act="trackSave" data-id="' + pid + '">Save</button></div>');
+  }
+  function setTracked(pid, apps) {
+    var p = state.people.filter(function (x) { return x.id === pid; })[0]; if (!p) return;
+    var U = function (x) { return x.toUpperCase().replace(/\s+/g, ' '); };
+    state.appOwner = state.appOwner || {};
+    Object.keys(state.appOwner).forEach(function (k) { if (state.appOwner[k] === pid && !apps.some(function (x) { return U(x) === k; })) delete state.appOwner[k]; });
+    apps.forEach(function (x) { state.appOwner[U(x)] = pid; });
+    state.people.forEach(function (o) { if (o.id !== pid) o.apps = (o.apps || []).filter(function (a) { return !apps.some(function (b) { return U(b) === U(a); }); }); });
+    p.apps = apps;
+  }
+
+  function personEditSheet(id) {
+    var p = id ? (state.people.filter(function (x) { return x.id === id; })[0] || {}) : { name: '', names: [], rules: [], from: '', opening: 0, payLag: false };
+    var h = '<h2>' + (id ? 'Edit ' + esc(p.name) : 'Add a shared person') + '</h2><div class="subt">A partner, family member or friend who uses your credit cards.</div>';
+    h += field('Name', '<input id="pn" value="' + esc(p.name) + '" placeholder="e.g. Sara (wife)">');
+    h += field('Names on their bank transfers (comma separated) — their payments to you are matched by these', '<input id="pnames" value="' + esc((p.names || []).join(', ')) + '" placeholder="e.g. SARA AHMED, سارة أحمد">');
+    h += field('Other shop names that are always theirs (optional, comma separated)', '<input id="prules" value="' + esc((p.rules || []).join(', ')) + '" placeholder="e.g. APPLE.COM, NETFLIX">');
+    var owners = {};
+    state.people.forEach(function (o) { (o.cards || []).forEach(function (k) { owners['c:' + k] = o; }); (o.apps || []).forEach(function (a) { owners['a:' + a.toUpperCase()] = o; }); });
+    var chk = function (attr, val, label, sub, on, taken) {
+      return '<label class="kv" style="cursor:pointer"><span>' + label + (sub ? '<br><span class="muted" style="font-size:12px">' + sub + '</span>' : '') + '</span><input type="checkbox" style="width:auto" ' + attr + '="' + esc(val) + '" ' + (on ? 'checked' : '') + '></label>' + (taken ? '' : '');
+    };
+    h += appChecklist(p);
     h += '<div class="stats">' + field('Count from (optional)', '<input id="pfrom" type="date" value="' + esc(p.from || '') + '">') + field('They owed you then', '<input id="popen" type="number" inputmode="decimal" value="' + (p.opening || 0) + '">') + '</div>';
     h += '<label style="display:flex;gap:10px;align-items:center;margin:10px 0;font-size:14px"><input type="checkbox" id="plag" style="width:auto" ' + (p.payLag ? 'checked' : '') + '> They usually pay a month\'s charges during the next month</label>';
     h += '<div class="btnrow mt"><button class="btn" data-act="personSave" data-id="' + (id || '') + '">Save</button>' + (id ? '<button class="btn danger" data-act="personDel" data-id="' + id + '">Remove</button>' : '') + '</div>';
@@ -1462,6 +1484,21 @@
       }
       case 'salaryEdit': salarySheet(); break;
       case 'pickCharges': pick.q = ''; pickSheet(el.dataset.id); break;
+      case 'trackApps': trackSheet(el.dataset.id); break;
+      case 'trackSave': {
+        var tapps = [].slice.call(sh.querySelectorAll('input[data-papp]')).filter(function (i) { return i.checked; }).map(function (i) { return i.getAttribute('data-papp'); });
+        setTracked(el.dataset.id, tapps); save(); closeSheet(); render(); toast('Saved'); break;
+      }
+      case 'untrack': {
+        var pp0 = state.people.filter(function (x) { return x.id === el.dataset.id; })[0]; if (!pp0) break;
+        var Uu = function (x) { return String(x).toUpperCase().replace(/\s+/g, ' '); };
+        var keep = (pp0.apps || []).concat(Object.keys(data.apps).filter(function (a) { return (state.appOwner || {})[Uu(a)] === pp0.id; }));
+        keep = keep.filter(function (a, i) { return Uu(a) !== Uu(el.dataset.app) && keep.map(Uu).indexOf(Uu(a)) === i; });
+        setTracked(pp0.id, keep);
+        state.appOwner[Uu(el.dataset.app)] = 'me';
+        state.people.forEach(function (o) { o.rules = (o.rules || []).filter(function (r) { return Uu(el.dataset.app).indexOf(Uu(r)) < 0 && Uu(r).indexOf(Uu(el.dataset.app)) < 0; }); });
+        save(); render(); toast(el.dataset.app + ' is yours again'); break;
+      }
       case 'pickCard': pick.card = el.dataset.k; el.parentNode.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b === el); }); refreshPick(el.dataset.id); break;
       case 'pickMonths': pick.months = +el.dataset.m; el.parentNode.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b === el); }); refreshPick(el.dataset.id); break;
       case 'pickDone': closeSheet(); render(); break;
