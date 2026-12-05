@@ -36,7 +36,7 @@ It was built for households where a partner, a parent, a sibling or a friend use
 - **Payment reminders.** Phone notifications before each card bill and gam'eya installment is due (7, 3 or 1 day before, or on the day, at the hour you choose), a reminder when a bill is overdue, and optionally before subscriptions renew. They keep working after a restart.
 - **Advisor.** It gives on-device tips (card usage, upcoming bills, subscriptions, a monthly budget) and can **Ask Claude**, using your own Anthropic API key.
 - **People.** This is a small CRM of everyone you send money to or receive money from.
-- **50 visual styles.** Glassmorphism, neumorphism, brutalism, and more, chosen in Settings.
+- **109 styles in 11 groups**, following the categories on uistyleguide.com: Modern SaaS, Retro, Gaming, Accessibility, Experimental, Nature, Motion, Futuristic, Landing page, BI & Analytics, and Art & Culture. Styles marked *Layout* change the app itself: BI styles turn the home screen into a dashboard (KPIs, heatmap, forecast, statement table, this-vs-last-month, targets and leaderboard), AI-Native shows a chat, Editorial and Storytelling tell your month as a story, Accessibility styles make text and buttons bigger and turn off animation, and Motion styles add animation.
 
 ## How to use it
 
@@ -96,7 +96,8 @@ AndroidManifest.xml        app id app.flosna, READ_SMS + INTERNET (Ask Claude an
 src/app/flosna/            MainActivity.java: WebView + JS bridge (SMS, storage, share, Claude API)
 assets/logic.js            SMS parsers + all calculations (pure JS, testable in Node)
 assets/app.js              UI
-assets/themes.js           the 50 visual styles
+assets/themes.js           the original 50 visual styles
+assets/uistyles.js         uistyleguide.com categories: skins + layout kits (density, motion, effects, home widgets)
 tools/samples.js           made-up demo messages
 ios/                       iPhone app (Swift wrapper + Shortcuts action), see ios/README.md
 ```

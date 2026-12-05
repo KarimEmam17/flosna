@@ -185,8 +185,8 @@
     s += 'body::before{display:' + (t.stars ? 'block' : 'none') + '}body::after{display:' + (t.waves ? 'block' : 'none') + '}';
     s += 'header{background:' + (dark ? 'rgba(0,0,0,.35)' : 'rgba(255,255,255,.55)') + ';' + bf + 'border-bottom:1px solid ' + line + '}';
     s += 'header h1{font-family:' + hfont + ';color:' + text + ';font-weight:600}';
-    s += '.hero,.list,.stat{background:' + t.panel + ' !important;border:' + t.border + ' !important;border-radius:' + r + 'px;box-shadow:' + shadow + ' !important;' + bf + 'color:' + text + '}';
-    s += '.stat{border-radius:' + Math.min(r, 18) + 'px}';
+    s += '.hero,.list,.stat,.kt{background:' + t.panel + ' !important;border:' + t.border + ' !important;border-radius:' + r + 'px;box-shadow:' + shadow + ' !important;' + bf + 'color:' + text + '}';
+    s += '.stat,.kt{border-radius:' + Math.min(r, 18) + 'px}';
     s += '.hero .label,.hero .sub,.stat .l,.muted,.item .s,.section-title,.datehdr{color:' + muted + '}';
     s += '.section-title{font-family:' + hfont + '}.section-title button{color:' + accent + '}';
     s += '.item{border-top-color:' + line + '}.kv,.months td{border-top-color:' + line + '}.months th{color:' + muted + '}';

@@ -202,7 +202,7 @@
 
   // ----- Cards -----
   function viewCards() {
-    var h = permissionNotice();
+    var h = permissionNotice() + kitBoard();
     var t = data.totals;
     var nd = t.nextDue;
     h += '<div class="hero"><div class="label">Total owed on cards</div>' +
@@ -2143,7 +2143,8 @@
       case 'close': closeSheet(); break;
       case 'setTheme': state.theme = el.dataset.id; save(); applyTheme(); render(); toast(themeById(state.theme).name); break;
       case 'styleOpen': styleSheet(); break;
-      case 'stylePreview': stylePick = el.dataset.id; state.theme = stylePick; applyTheme(); el.parentNode.querySelectorAll('.stylebtn').forEach(function (b) { b.classList.toggle('on', b === el); }); return;
+      case 'styleCat': var sc = document.getElementById('stycat' + el.dataset.i); if (sc) sc.scrollIntoView({ behavior: 'smooth', block: 'start' }); return;
+      case 'stylePreview': stylePick = el.dataset.id; state.theme = stylePick; applyTheme(); if (tab === 'cards') $('#main').innerHTML = viewCards(); el.parentNode.querySelectorAll('.stylebtn').forEach(function (b) { b.classList.toggle('on', b === el); }); return;
       case 'styleBack': closeSheet(); break;
       case 'styleUse': if (sheetOpen) sheetOpen.onClose = null; state.theme = stylePick || state.theme; save(); applyTheme(); closeSheet(); render(); toast(themeById(state.theme).name); break;
       case 'editExp': expSheet(); break;
@@ -2151,6 +2152,8 @@
       case 'delExp': { var L = readExpSheet(sh); var keep = []; sh.querySelectorAll('[data-en]').forEach(function (n, j) { if (String(j) !== el.dataset.i) keep.push(j); }); state.expenses = L.filter(function (x, j) { return keep.indexOf(j) >= 0; }); save(); expSheet(); break; }
       case 'saveExp': state.expenses = readExpSheet(sh).filter(function (x) { return x.amount > 0; }); save(); closeSheet(); render(); toast('Saved'); break;
       case 'askQ': askClaude(el.dataset.q); break;
+      case 'kitGo': tab = el.dataset.t; sharedId = null; gamId = null; window.scrollTo(0, 0); render(); break;
+      case 'kitAsk': tab = 'advisor'; render(); askClaude(el.dataset.q); break;
       case 'askGo': { var qi = $('#askIn'); if (qi && qi.value.trim()) askClaude(qi.value.trim()); break; }
       case 'newChat': chat = []; render(); break;
       case 'showSent': openSheet('<h2>What is sent to Claude</h2><div class="subt">Only this summary and your question. No SMS text, no card numbers beyond the last 4 digits.</div><div class="raw" style="max-height:60vh;overflow:auto">' + esc(JSON.stringify(finSummary(), null, 2)) + '</div>'); break;
@@ -2176,6 +2179,7 @@
   document.addEventListener('input', function (e) {
     if (e.isComposing) return;   // Android keyboards: changing the page mid-word can wipe what you typed
     if (sheetOpen && sheetOpen.loanForm && sheetOpen.sh.contains(e.target)) { if (e.target.id !== 'ln') { clearTimeout(loanT); loanT = setTimeout(loanRefresh, 350); } return; }
+    if (e.target.id === 'kitWi') { kitWi = +e.target.value; $('#kitWiP').textContent = kitWi + '%'; $('#kitWiOut').innerHTML = kitWhatIf(kitNums()); return; }
     if (e.target.id === 'loanq') { loanQ = e.target.value.toLowerCase(); var lq = e.target.dataset.id, lpos = e.target.selectionStart; clearTimeout(loanT); loanT = setTimeout(function () { loanLinkSheet(lq); var q3 = document.querySelector('#loanq'); if (q3) { q3.focus(); try { q3.setSelectionRange(lpos, lpos); } catch (x) {} } }, 400); return; }
     if (e.target.id === 'monthq') { monthQ = e.target.value.toLowerCase(); var pidm = e.target.dataset.id, km = +e.target.dataset.k, pos = e.target.selectionStart; monthSheet(pidm, km); var q2 = document.querySelector('#monthq'); if (q2) { q2.focus(); try { q2.setSelectionRange(pos, pos); } catch (x) {} } return; }
     if (e.target.id === 'pickq') { pick.q = e.target.value.toLowerCase(); refreshPick(e.target.dataset.id); return; }
@@ -2238,6 +2242,7 @@
     if (!window.THEMES) return;
     var t = themeById(state.theme || 'glass');
     $('#themecss').textContent = window.themeCSS(t);
+    kitClasses();
     document.documentElement.style.colorScheme = t.base || t.dark ? 'dark' : 'light';
     if (A && A.setBars) A.setBars(t.base ? '#0a1230' : (t.sw && !t.dark ? t.sw[0] : (t.sw ? t.sw[0] : '#000000')), !t.base && !t.dark);
   }
@@ -2252,13 +2257,212 @@
   function styleSheet() {
     var orig = state.theme || 'glass';
     stylePick = orig;
-    var grid = (window.THEMES || []).map(function (t) {
-      return '<button class="stylebtn' + (t.id === orig ? ' on' : '') + '" data-act="stylePreview" data-id="' + t.id + '"><span class="swatch" style="background:' + swatchBg(t) + '"></span><span class="sn">' + esc(t.name) + '</span></button>';
-    }).join('');
-    openSheet('<h2>Choose a style</h2><div class="subt">Tap one to try it. Nothing changes until you tap “Use this style”.</div><div class="stylegrid">' + grid + '</div>' +
+    var cats = window.THEME_CATS || ['Styles'], grid = '';
+    grid += '<div class="chips stycats">' + cats.map(function (c, i) { return '<button class="chip" data-act="styleCat" data-i="' + i + '">' + esc(c) + '</button>'; }).join('') + '</div>';
+    cats.forEach(function (c, i) {
+      var list = (window.THEMES || []).filter(function (t) { return (t.cat || cats[0]) === c; });
+      if (!list.length) return;
+      grid += '<div class="section-title" id="stycat' + i + '">' + esc(c) + ' <span class="muted" style="text-transform:none;letter-spacing:0">' + list.length + '</span></div><div class="stylegrid">' + list.map(function (t) {
+        var lay = t.k && (t.k.w || t.k.d || t.k.m || t.k.fx);
+        return '<button class="stylebtn' + (t.id === orig ? ' on' : '') + '" data-act="stylePreview" data-id="' + t.id + '"><span class="swatch" style="background:' + swatchBg(t) + '">' + (lay ? '<em>' + (t.k.w ? 'Layout' : 'Feel') + '</em>' : '') + '</span><span class="sn">' + esc(t.name) + '</span>' + (t.desc ? '<span class="sd">' + esc(t.desc) + '</span>' : '') + '</button>';
+      }).join('') + '</div>';
+    });
+    openSheet('<h2>Choose a style</h2><div class="subt">Tap one to try it — styles marked <b>Layout</b> also change your home screen (BI dashboards, story, chat…). Nothing is kept until you tap “Use this style”.</div>' + grid +
       '<div class="btnrow mt" style="position:sticky;bottom:-26px;margin:0 -18px -26px;padding:12px 18px 26px;background:var(--panel);box-shadow:0 -8px 18px rgba(0,0,0,.18)"><button class="btn ghost" data-act="styleBack">Back</button><button class="btn" data-act="styleUse">Use this style</button></div>');
-    sheetOpen.onClose = function () { state.theme = orig; applyTheme(); };
+    sheetOpen.onClose = function () { state.theme = orig; applyTheme(); render(); };
   }
+
+  // ---------- UI kits: a style can change how the home screen is built, not only its colours ----------
+  function curKit() { var t = themeById(state.theme || 'glass'); return (t && t.k) || {}; }
+  function mStart(b) { var d = new Date(); return new Date(d.getFullYear(), d.getMonth() - b, 1).getTime(); }
+  function isMine(t) { return t.kind === 'purchase' && !t.isMove && !t.hidden && t.owner === 'me'; }
+  function sumMine(f, to) { var s = 0; data.txs.forEach(function (t) { if (isMine(t) && t.time >= f && t.time < to) s += t.egp; }); return s; }
+  function incomeIn(f, to) {
+    var re = new RegExp((state.incomeNames || ['TT Payment']).join('|'), 'i'), s = 0;
+    data.txs.forEach(function (t) { if (t.kind === 'acct_in' && re.test(t.party || '') && t.time >= f && t.time < to) s += t.egp; }); return s;
+  }
+  function kitNums() {
+    var now = Date.now(), d = new Date(), day = d.getDate(), dim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    var spent = sumMine(mStart(0), Infinity), lastSame = sumMine(mStart(1), mStart(1) + (now - mStart(0))), last = sumMine(mStart(1), mStart(0));
+    var usual = (sumMine(mStart(3), mStart(0))) / 3;
+    var si = salaryInfo(), income = si.med || (si.last ? si.last.egp : 0);
+    var fixed = expensesThisMonth().reduce(function (a, x) { return a + x.e.amount; }, 0) +
+      (state.loans || []).reduce(function (a, L) { var c = loanCalc(L); return a + (L.start && !c.done ? c.monthlyAll : 0); }, 0) +
+      data.gameyas.filter(function (G) { return G.owner === 'me' && !G.done; }).reduce(function (a, G) { return a + G.amount; }, 0) +
+      data.plans.filter(function (P) { return P.owner === 'me' && !P.finished; }).reduce(function (a, P) { return a + P.amount; }, 0);
+    var subs = data.subs.filter(function (x) { return x.active && x.owner === 'me'; }).reduce(function (a, x) { return a + x.perMonth; }, 0);
+    var owed = data.cards.filter(function (c) { return !c.debit; }).reduce(function (a, c) { return a + (c.debt || 0); }, 0);
+    var theyOwe = data.people.reduce(function (a, l) { return a + Math.max(0, l.balance || 0); }, 0);
+    return { day: day, dim: dim, spent: spent, last: last, lastSame: lastSame, usual: usual, income: income, incomeNow: incomeIn(mStart(0), Infinity), fixed: fixed, subs: subs, owed: owed, theyOwe: theyOwe,
+      left: income - fixed - subs - spent };
+  }
+  function pct(a, b) { if (!b) return ''; var p = Math.round((a - b) / b * 100); return '<span class="trend ' + (p > 0 ? 'up' : 'down') + '">' + (p > 0 ? '▲ ' : '▼ ') + Math.abs(p) + '%</span>'; }
+  function kt(label, val, sub, go) { return '<button class="kt" data-act="kitGo" data-t="' + go + '"><div class="l">' + label + '</div><div class="v num">' + val + '</div>' + (sub ? '<div class="s">' + sub + '</div>' : '') + '</button>'; }
+  function kbox(title, body, cls) { return '<div class="list kbox ' + (cls || '') + '"><div class="kh">' + title + '</div>' + body + '</div>'; }
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var kitWi = 15;
+  function kitWhatIf(N) {
+    var base = N.usual || N.spent, save = base * kitWi / 100, left = N.left + save;
+    return '<b class="num">' + money(save, 'EGP', 0) + '</b> more each month · <b class="num">' + money(save * 12, 'EGP', 0) + '</b> a year' +
+      (N.owed > 0 ? '<br>Cards cleared in about <b>' + (left > 0 ? Math.ceil(N.owed / left) + ' months' : 'never at this pace') + '</b>' + (N.left > 0 ? ' (now ' + Math.ceil(N.owed / N.left) + ')' : '') : '');
+  }
+  var W = {
+    kpi: function (N) {
+      return '<div class="kgrid">' + kt('Spent this month', fmt(N.spent, 0), pct(N.spent, N.lastSame) + ' vs same day last month', 'spending') +
+        kt('Income this month', fmt(N.incomeNow, 0), N.income ? 'usual ' + fmt(N.income, 0) : 'set salary in Advisor', 'advisor') +
+        kt('Owed on cards', fmt(N.owed, 0), data.totals.nextDue ? 'next due ' + dshort(data.totals.nextDue.dueRef) : '', 'cards') +
+        kt('People owe you', fmt(N.theyOwe, 0), data.people.length + ' shared ' + (data.people.length === 1 ? 'person' : 'people'), 'shared') + '</div>';
+    },
+    kpiBig: function (N) {
+      return '<div class="kgrid big1">' + kt('Spent this month', fmt(N.spent, 0), pct(N.spent, N.lastSame) + ' vs last month', 'spending') + kt('Owed on cards', fmt(N.owed, 0), '', 'cards') + '</div>';
+    },
+    bars: function () {
+      var v = []; for (var i = 5; i >= 0; i--) v.push([MON[new Date(mStart(i)).getMonth()], sumMine(mStart(i), i ? mStart(i - 1) : Infinity)]);
+      var mx = Math.max.apply(null, v.map(function (x) { return x[1]; })) || 1;
+      return kbox('Your spending · 6 months', '<div class="kbars">' + v.map(function (x, i) {
+        return '<div class="kb' + (i === 5 ? ' on' : '') + '"><span class="kv2 num">' + (x[1] >= 1000 ? Math.round(x[1] / 1000) + 'k' : Math.round(x[1])) + '</span><i style="height:' + Math.max(2, x[1] / mx * 100) + '%"></i><span class="km">' + x[0] + '</span></div>'; }).join('') + '</div>');
+    },
+    heat: function () {
+      var d = new Date(), y = d.getFullYear(), m = d.getMonth(), dim = new Date(y, m + 1, 0).getDate(), by = {};
+      data.txs.forEach(function (t) { if (isMine(t) && t.time >= mStart(0)) { var k = new Date(t.time).getDate(); by[k] = (by[k] || 0) + t.egp; } });
+      var mx = Math.max.apply(null, Object.keys(by).map(function (k) { return by[k]; }).concat([1])), off = (new Date(y, m, 1).getDay() + 6) % 7, h = '';
+      ['M', 'T', 'W', 'T', 'F', 'S', 'S'].forEach(function (x) { h += '<span class="hd">' + x + '</span>'; });
+      for (var i = 0; i < off; i++) h += '<span></span>';
+      for (var k = 1; k <= dim; k++) { var v = by[k] || 0; h += '<span class="hc' + (k === d.getDate() ? ' today' : '') + '" style="--o:' + (v ? (0.18 + 0.82 * v / mx).toFixed(2) : 0) + '" title="' + fmt(v, 0) + '">' + k + '</span>'; }
+      var top = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; })[0];
+      return kbox('Spending heatmap · ' + MON[m], '<div class="heat">' + h + '</div>' + (top ? '<div class="s muted">Heaviest day: ' + MON[m] + ' ' + top + ' · ' + money(by[top], 'EGP', 0) + '</div>' : ''));
+    },
+    compare: function (N) {
+      var a = {}, b = {}, cut = Date.now() - mStart(0);
+      data.txs.forEach(function (t) { if (!isMine(t)) return; if (t.time >= mStart(0)) a[t.app] = (a[t.app] || 0) + t.egp; else if (t.time >= mStart(1) && t.time < mStart(1) + cut) b[t.app] = (b[t.app] || 0) + t.egp; });
+      var keys = Object.keys(a).concat(Object.keys(b)).filter(function (k, i, s) { return s.indexOf(k) === i; }).sort(function (x, y) { return ((a[y] || 0) + (b[y] || 0)) - ((a[x] || 0) + (b[x] || 0)); }).slice(0, 6);
+      var mx = Math.max.apply(null, keys.map(function (k) { return Math.max(a[k] || 0, b[k] || 0); }).concat([1]));
+      return '<div class="kgrid">' + kt('This month', fmt(N.spent, 0), 'to day ' + N.day, 'spending') + kt('Last month', fmt(N.lastSame, 0), 'to day ' + N.day + ' ' + pct(N.spent, N.lastSame), 'spending') + '</div>' +
+        kbox('Same days, this vs last month', keys.map(function (k) {
+          return '<button class="crow" data-act="app" data-app="' + esc(k) + '"><span class="cn">' + esc(k) + '</span><span class="cb"><i class="a" style="width:' + ((a[k] || 0) / mx * 100) + '%"></i><i class="b" style="width:' + ((b[k] || 0) / mx * 100) + '%"></i></span><span class="num cv">' + fmt(a[k] || 0, 0) + '<br><small>' + fmt(b[k] || 0, 0) + '</small></span></button>'; }).join('') +
+          '<div class="s muted"><i class="lg a"></i> this month <i class="lg b"></i> last month</div>');
+    },
+    forecast: function (N) {
+      var ratios = [];
+      for (var i = 1; i <= 3; i++) { var f = mStart(i), part = sumMine(f, f + (Date.now() - mStart(0))), all = sumMine(f, mStart(i - 1)); if (part > 0) ratios.push(all / part); }
+      var r = ratios.length ? ratios : [N.dim / N.day], mid = N.spent * (r.reduce(function (a, x) { return a + x; }, 0) / r.length);
+      var lo = N.spent * Math.min.apply(null, r), hi = N.spent * Math.max.apply(null, r);
+      if (!N.spent && N.usual) { mid = N.usual; lo = N.usual * 0.8; hi = N.usual * 1.2; ratios = []; }
+      var mx = Math.max(hi, N.usual, 1);
+      return kbox('Forecast for end of ' + MON[new Date().getMonth()], '<div class="big num" style="font-size:30px">' + money(mid, 'EGP', 0) + '</div>' +
+        '<div class="s muted">likely between ' + fmt(lo, 0) + ' and ' + fmt(hi, 0) + ' (' + (ratios.length ? 'from how your last ' + ratios.length + ' months ended' : 'no spending yet this month, so based on your usual month') + ')</div>' +
+        '<div class="fband"><i class="rng" style="left:' + (lo / mx * 100) + '%;width:' + ((hi - lo) / mx * 100) + '%"></i><i class="now" style="width:' + (N.spent / mx * 100) + '%"></i>' + (N.usual ? '<i class="mk" style="left:' + (N.usual / mx * 100) + '%"></i>' : '') + '</div>' +
+        '<div class="s muted">solid = spent so far · band = forecast range' + (N.usual ? ' · line = your usual ' + fmt(N.usual, 0) : '') + '</div>');
+    },
+    quota: function (N) {
+      var tgt = N.usual || N.spent || 1, p = N.spent / tgt * 100, pace = N.day / N.dim * 100;
+      var h = '<div class="kh2"><span>Spending vs target</span><b class="num">' + fmt(N.spent, 0) + ' / ' + fmt(tgt, 0) + '</b></div><div class="qbar"><i style="width:' + Math.min(100, p) + '%;background:' + (p > pace + 10 ? 'var(--bad)' : 'var(--good)') + '"></i><b style="left:' + pace + '%"></b></div>' +
+        '<div class="s muted">' + Math.round(p) + '% used · ' + Math.round(pace) + '% of the month gone · target = your 3-month average</div>';
+      data.cards.filter(function (c) { return !c.debit && c.usedPct != null; }).forEach(function (c) {
+        h += '<div class="kh2"><span>' + bankName(c.bank) + ' •' + c.last4 + ' used</span><b class="num">' + Math.round(c.usedPct) + '%</b></div><div class="qbar"><i style="width:' + c.usedPct + '%;background:' + (c.usedPct > 85 ? 'var(--bad)' : c.usedPct > 50 ? 'var(--warn)' : 'var(--good)') + '"></i></div>';
+      });
+      return kbox('Targets', h);
+    },
+    leader: function () {
+      var a = {}; data.txs.forEach(function (t) { if (isMine(t) && t.time >= mStart(2)) a[t.app] = (a[t.app] || 0) + t.egp; });
+      var top = Object.keys(a).sort(function (x, y) { return a[y] - a[x]; }).slice(0, 5), mx = top.length ? a[top[0]] : 1;
+      return kbox('Top places · 3 months', top.map(function (k, i) { return '<button class="crow" data-act="app" data-app="' + esc(k) + '"><span class="rk">' + ['🥇', '🥈', '🥉', '4', '5'][i] + '</span><span class="cn">' + esc(k) + '</span><span class="cb"><i class="a" style="width:' + (a[k] / mx * 100) + '%"></i></span><span class="num cv">' + fmt(a[k], 0) + '</span></button>'; }).join('') || '<div class="s muted">No purchases yet.</div>');
+    },
+    funnel: function (N) {
+      var inc = N.income || N.incomeNow; if (!inc) return kbox('Where your income goes', '<div class="s muted">Set your salary in Advisor to see this.</div>');
+      var rows = [['Income', inc], ['After fixed costs', inc - N.fixed], ['After subscriptions', inc - N.fixed - N.subs], ['After spending so far', N.left]];
+      return kbox('Where your income goes · this month', rows.map(function (r) { var w = Math.max(0, r[1]) / inc * 100; return '<div class="fn"><span>' + r[0] + '</span><i style="width:' + w + '%"></i><b class="num">' + (r[1] < 0 ? '(' + fmt(-r[1], 0) + ')' : fmt(r[1], 0)) + '</b></div>'; }).join(''));
+    },
+    feed: function () {
+      var now = Date.now(), list = data.txs.filter(function (t) { return !t.hidden; }).slice().sort(function (a, b) { return b.time - a.time; }).slice(0, 6);
+      var ago = function (t) { var m = Math.round((now - t) / 60000); return m < 60 ? m + 'm' : m < 1440 ? Math.round(m / 60) + 'h' : Math.round(m / 1440) + 'd'; };
+      var alerts = '';
+      data.cards.forEach(function (c) { if (!c.debit && c.usedPct > 85) alerts += '<div class="al bad">⚠ ' + bankName(c.bank) + ' •' + c.last4 + ' is ' + Math.round(c.usedPct) + '% used</div>'; (c.openBills || []).forEach(function (b) { var dl = Math.round((b.due - now) / 86400000); if (dl <= 5) alerts += '<div class="al warn">⏰ ' + money(b.remaining, 'EGP', 0) + ' due ' + (dl < 0 ? Math.abs(dl) + ' days ago' : dl === 0 ? 'today' : 'in ' + dl + ' days') + ' · •' + c.last4 + '</div>'; }); });
+      return kbox('<span class="live"></span>Live', alerts + list.map(function (t) {
+        var plus = t.kind === 'acct_in' || t.kind === 'card_payment';
+        return '<button class="frow" data-act="tx" data-id="' + t.id + '"><span class="ft">' + ago(t.time) + '</span><span class="cn">' + esc(txTitle(t)) + '</span><b class="num' + (plus ? ' plus' : '') + '">' + (plus ? '+' : '−') + fmt(t.egp, 0) + '</b></button>'; }).join(''));
+    },
+    table: function () {
+      var re = new RegExp((state.incomeNames || ['TT Payment']).join('|'), 'i'), h = '<table class="ktab"><tr><th>Month</th><th>Mine</th><th>Shared</th><th>Moves</th><th>In</th></tr>';
+      for (var i = 0; i < 6; i++) {
+        var f = mStart(i), to = i ? mStart(i - 1) : Infinity, s = [0, 0, 0, 0];
+        data.txs.forEach(function (t) { if (t.hidden || t.time < f || t.time >= to) return; if (t.kind === 'purchase') { if (t.isMove) s[2] += t.egp; else if (t.owner !== 'me') s[1] += t.egp; else s[0] += t.egp; } else if (t.kind === 'acct_in' && re.test(t.party || '')) s[3] += t.egp; });
+        h += '<tr><td>' + MON[new Date(f).getMonth()] + ' ' + String(new Date(f).getFullYear()).slice(2) + '</td>' + s.map(function (v) { return '<td class="num">' + (v ? fmt(v, 0) : '–') + '</td>'; }).join('') + '</tr>';
+      }
+      return kbox('Statement · last 6 months', h + '</table>');
+    },
+    story: function (N) {
+      var a = {}; data.txs.forEach(function (t) { if (isMine(t) && t.time >= mStart(0)) a[t.app] = (a[t.app] || 0) + t.egp; });
+      var top = Object.keys(a).sort(function (x, y) { return a[y] - a[x]; }).slice(0, 2), d = N.lastSame ? Math.round((N.spent - N.lastSame) / N.lastSame * 100) : null;
+      var p1 = 'So far in ' + MON[new Date().getMonth()] + ' you have spent <b>' + money(N.spent, 'EGP', 0) + '</b>' + (d == null ? '.' : ', ' + (d > 0 ? '<b>' + d + '% more</b>' : '<b>' + Math.abs(d) + '% less</b>') + ' than by this day last month.');
+      var p2 = top.length ? 'Most of it went to <b>' + esc(top[0]) + '</b> (' + fmt(a[top[0]], 0) + ')' + (top[1] ? ', then <b>' + esc(top[1]) + '</b> (' + fmt(a[top[1]], 0) + ')' : '') + '.' : '';
+      var p3 = N.owed ? 'Your cards hold <b>' + money(N.owed, 'EGP', 0) + '</b>' + (data.totals.nextDue ? ', and the next payment is due <b>' + dlong(data.totals.nextDue.dueRef) + '</b>.' : '.') : 'Your cards are clear.';
+      var p4 = N.theyOwe ? 'Shared people owe you <b>' + money(N.theyOwe, 'EGP', 0) + '</b>.' : '';
+      return '<div class="list kbox story"><p>' + p1 + ' ' + p2 + '</p><p>' + p3 + ' ' + p4 + '</p></div>';
+    },
+    chat: function (N) {
+      var k = curKit(), b = function (t) { return '<div class="bub">' + t + '</div>'; };
+      var h = (k.orb ? '<div class="orb"><i></i><span class="muted">Ask me anything about your money</span></div>' : '');
+      h += b('Hi! This month you have spent <b>' + money(N.spent, 'EGP', 0) + '</b>' + (N.lastSame ? ' — ' + (N.spent > N.lastSame ? 'more' : 'less') + ' than at this point last month' : '') + '.');
+      if (N.owed) h += b('You owe <b>' + money(N.owed, 'EGP', 0) + '</b> on your cards' + (data.totals.nextDue ? '; the next payment is due ' + dlong(data.totals.nextDue.dueRef) : '') + '.');
+      if (N.theyOwe) h += b('Shared people owe you <b>' + money(N.theyOwe, 'EGP', 0) + '</b>.');
+      var qs = ['How much can I save this month?', 'Which card should I pay first?', 'What should I cut?'];
+      return '<div class="kchat">' + h + '<div class="chips">' + qs.map(function (q) { return '<button class="chip" data-act="kitAsk" data-q="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div></div>';
+    },
+    hero1: function (N) {
+      var hasInc = !!N.income, nd = data.totals.nextDue;
+      return '<div class="hero hero1"><div class="label">' + (hasInc ? 'Left to spend this month' : 'Spent this month') + '</div><div class="big num">' + money(hasInc ? N.left : N.spent, 'EGP', 0) + '</div>' +
+        '<div class="sub">' + (hasInc ? 'after fixed costs, subscriptions and what you spent' : 'set your salary in Advisor to see what is left') + '</div>' +
+        (nd ? '<button class="btn mt" style="width:100%" data-act="card" data-key="' + nd.key + '">Next: pay ' + money(nd.openBill ? nd.openBill.remaining : (nd.currentBill ? nd.currentBill.remaining : 0), 'EGP', 0) + ' by ' + dshort(nd.dueRef) + '</button>' : '<button class="btn mt" style="width:100%" data-act="kitGo" data-t="spending">See spending</button>') + '</div>';
+    },
+    cta: function () {
+      var now = Date.now(), rows = [];
+      data.cards.forEach(function (c) { (c.openBills || []).forEach(function (b) { if (b.remaining > 0) rows.push({ c: c, b: b, dl: Math.round((b.due - now) / 86400000) }); }); });
+      rows.sort(function (x, y) { return x.dl - y.dl; });
+      if (!rows.length) return kbox('To pay', '<div class="s">Nothing due right now 🎉</div>');
+      return kbox('To pay', rows.map(function (r) {
+        var u = r.dl < 0 ? 'bad' : r.dl <= 3 ? 'warn' : 'good';
+        return '<div class="ctarow"><div><b class="num">' + money(r.b.remaining, 'EGP', 0) + '</b><br><span class="pill ' + u + '">' + (r.dl < 0 ? Math.abs(r.dl) + ' days late' : r.dl === 0 ? 'due today' : r.dl + ' days left') + '</span> <span class="muted">' + bankName(r.c.bank) + ' •' + r.c.last4 + '</span></div><button class="btn" data-act="card" data-key="' + r.c.key + '">Pay now</button></div>'; }).join(''));
+    },
+    trust: function (N) {
+      var under = 0, n = 0; for (var i = 1; i <= 6; i++) { var s = sumMine(mStart(i), mStart(i - 1)); if (s) { n++; if (N.usual && s <= N.usual) under++; } }
+      var back = data.people.reduce(function (a, l) { return a + (l.paid || 0); }, 0);
+      return '<div class="kgrid">' + kt('Months at or under your usual', under + ' / ' + n, 'last 6 months', 'spending') + kt('Paid back to you', fmt(back, 0), 'by shared people', 'shared') + '</div>' +
+        '<div class="list kbox trustb"><span>🔒 ' + sms.length + ' bank messages read on this phone</span><span>📵 Nothing is uploaded</span><span>✅ Open source</span></div>';
+    },
+    whatif: function (N) {
+      return kbox('Try it: what if I spend less?', '<div class="kh2"><span>Spend less by</span><b id="kitWiP">' + kitWi + '%</b></div><input type="range" id="kitWi" min="0" max="50" step="5" value="' + kitWi + '" style="width:100%">' +
+        '<div class="s" id="kitWiOut" style="line-height:1.6">' + kitWhatIf(N) + '</div>');
+    },
+    drill: function () {
+      var a = {}; data.txs.forEach(function (t) { if (isMine(t) && t.time >= mStart(0)) a[t.app] = (a[t.app] || 0) + t.egp; });
+      var top = Object.keys(a).sort(function (x, y) { return a[y] - a[x]; }).slice(0, 6), mx = top.length ? a[top[0]] : 1;
+      return kbox('This month by place · tap to drill in', top.map(function (k) { return '<button class="crow" data-act="app" data-app="' + esc(k) + '"><span class="cn">' + esc(k) + '</span><span class="cb"><i class="a" style="width:' + (a[k] / mx * 100) + '%"></i></span><span class="num cv">' + fmt(a[k], 0) + ' ›</span></button>'; }).join('') || '<div class="s muted">No purchases this month.</div>');
+    },
+    hours: function () {
+      var hr = []; for (var i = 0; i < 24; i++) hr.push(0);
+      data.txs.forEach(function (t) { if (isMine(t) && t.time >= mStart(2)) hr[new Date(t.time).getHours()]++; });
+      var mx = Math.max.apply(null, hr) || 1, pk = hr.indexOf(mx);
+      return kbox('When you spend · 3 months', '<div class="kbars hrs">' + hr.map(function (v, i) { return '<div class="kb' + (i === pk ? ' on' : '') + '"><i style="height:' + Math.max(2, v / mx * 100) + '%"></i><span class="km">' + (i % 6 ? '' : i) + '</span></div>'; }).join('') + '</div>' +
+        '<div class="s muted">Most purchases happen around <b>' + pk + ':00</b></div>');
+    }
+  };
+  function kitBoard() {
+    var k = curKit(); if (!k.w || !k.w.length || !data.cards.length && !data.txs.length) return '';
+    var N = kitNums();
+    return '<div class="kboard">' + k.w.map(function (w) { try { return W[w] ? W[w](N) : ''; } catch (e) { return ''; } }).join('') + '</div>';
+  }
+  function kitClasses() {
+    var k = curKit(), c = [];
+    if (k.d) c.push('d-' + k.d); if (k.m) c.push('m-' + k.m); if (k.n) c.push('n-' + k.n); if (k.l) c.push('l-' + k.l);
+    (k.fx || '').split(' ').forEach(function (f) { if (f) c.push('fx-' + f); });
+    document.body.className = c.join(' ');
+  }
+  document.addEventListener('pointerdown', function (e) {
+    if (!document.body.classList.contains('fx-touch')) return;
+    var g = document.createElement('i'); g.className = 'tglow'; g.style.left = e.clientX + 'px'; g.style.top = e.clientY + 'px';
+    document.body.appendChild(g); setTimeout(function () { g.remove(); }, 650);
+  }, true);
 
   // ---------- start ----------
   load();

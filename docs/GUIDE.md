@@ -42,4 +42,4 @@ Choose the cheaper Haiku model in *Advisor → Ask Claude* if you want to spend 
 
 ## 6. Make it yours
 
-*Settings*: salary (EGP or linked to a foreign currency, bonuses, annual increase), money-move apps (Fawry, Vodafone Cash and other wallets) and the money trail, payment reminders, exchange rates, message formats for other banks, and 50 visual styles. *Settings → How to use Flosna* shows these steps again.
+*Settings*: salary (EGP or linked to a foreign currency, bonuses, annual increase), money-move apps (Fawry, Vodafone Cash and other wallets) and the money trail, payment reminders, exchange rates, message formats for other banks, and 109 styles in 11 groups. Styles marked *Layout* also change the home screen, for example the BI & Analytics dashboards. *Settings → How to use Flosna* shows these steps again.
