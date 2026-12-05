@@ -11,6 +11,12 @@
     var s = null;
     try { s = raw ? JSON.parse(raw) : null; } catch (e) {}
     state = CT.mergeState(s);
+    if (!state.mig_cards1) {
+      state.mig_cards1 = true;
+      var hadCards = (state.people || []).some(function (p) { return (p.cards || []).length; });
+      (state.people || []).forEach(function (p) { p.cards = []; });
+      if (hadCards) setTimeout(function () { toast('Cards are yours again — tick the apps that are theirs in Edit'); }, 1200);
+    }
   }
   function save() {
     var raw = JSON.stringify(state);
@@ -305,24 +311,34 @@
     var h = '<h2>' + (id ? 'Edit ' + esc(p.name) : 'Add a shared person') + '</h2><div class="subt">A partner, family member or friend who uses your credit cards.</div>';
     h += field('Name', '<input id="pn" value="' + esc(p.name) + '" placeholder="e.g. Sara (wife)">');
     h += field('Names on their bank transfers (comma separated) — their payments to you are matched by these', '<input id="pnames" value="' + esc((p.names || []).join(', ')) + '" placeholder="e.g. SARA AHMED, سارة أحمد">');
-    h += field('Shops / apps that are always theirs (comma separated)', '<input id="prules" value="' + esc((p.rules || []).join(', ')) + '" placeholder="e.g. APPLE.COM, NETFLIX">');
+    h += field('Other shop names that are always theirs (optional, comma separated)', '<input id="prules" value="' + esc((p.rules || []).join(', ')) + '" placeholder="e.g. APPLE.COM, NETFLIX">');
     var owners = {};
     state.people.forEach(function (o) { (o.cards || []).forEach(function (k) { owners['c:' + k] = o; }); (o.apps || []).forEach(function (a) { owners['a:' + a.toUpperCase()] = o; }); });
     var chk = function (attr, val, label, sub, on, taken) {
       return '<label class="kv" style="cursor:pointer"><span>' + label + (sub ? '<br><span class="muted" style="font-size:12px">' + sub + '</span>' : '') + '</span><input type="checkbox" style="width:auto" ' + attr + '="' + esc(val) + '" ' + (on ? 'checked' : '') + '></label>' + (taken ? '' : '');
     };
-    var cl = data.cards.filter(function (c) { return !c.isAccount; });
+    // Apps and shops: everything is yours unless you tick it here
+    var ao = state.appOwner || {}, since = Date.now() - 183 * 86400000, rows = [];
+    Object.keys(data.apps).forEach(function (a) {
+      var L = data.apps[a].filter(function (t) { return t.kind === 'purchase' && !t.isMove && !t.hidden; });
+      if (!L.length) return;
+      var recent = L.filter(function (t) { return t.time >= since; });
+      var up = a.toUpperCase().replace(/\s+/g, ' ');
+      var mine = ao[up] === p.id || (p.apps || []).some(function (x) { return x.toUpperCase().replace(/\s+/g, ' ') === up; });
+      rows.push({ a: a, n: L.length, sum: recent.reduce(function (x, t) { return x + t.egp; }, 0), mine: mine, other: ao[up] && ao[up] !== 'me' && ao[up] !== p.id ? personName(ao[up]) : '', sub: data.subs.some(function (x) { return x.app === a; }) });
+    });
+    rows.sort(function (x, y) { return (y.mine - x.mine) || (y.sub - x.sub) || (y.sum - x.sum); });
+    h += '<div class="label" style="margin:14px 0 2px;font-size:13px">Apps and shops that are theirs</div><div class="muted" style="font-size:12px;margin-bottom:6px">Everything is yours unless you tick it. Ticked ones count as what ' + esc(p.name || 'they') + ' owes you.</div>';
+    h += '<input id="pfilter" placeholder="Search apps and shops" style="margin-bottom:6px"><div class="list" id="papps" style="padding:2px 14px;max-height:340px;overflow:auto">' +
+      (rows.length ? rows.map(function (r) { return '<label class="kv" data-name="' + esc(r.a.toLowerCase()) + '" style="cursor:pointer"><span>' + esc(r.a) + (r.sub ? ' <span class="pill">subscription</span>' : '') + '<br><span class="muted" style="font-size:12px">' + r.n + ' charge' + (r.n > 1 ? 's' : '') + (r.sum ? ' · ' + money(r.sum, 'EGP', 0) + ' in 6 months' : '') + (r.other ? ' · now ' + esc(r.other) : '') + '</span></span><input type="checkbox" style="width:auto" data-papp="' + esc(r.a) + '"' + (r.mine ? ' checked' : '') + '></label>'; }).join('') : '<div class="empty">No purchases yet.</div>') + '</div>';
+    // Supplementary card: rare, and dangerous if your own card is ticked — keep it out of the way
+    var cl = data.cards.filter(function (c) { return !c.isAccount && !c.debit; });
+    var hasCards = (p.cards || []).length > 0;
     if (cl.length) {
-      h += '<div class="label" style="margin:12px 0 4px;font-size:13px">Cards they use — every purchase on a ticked card is theirs (e.g. a supplementary card)</div><div class="list" style="padding:2px 14px">';
+      h += '<details style="margin:12px 0"' + (hasCards ? ' open' : '') + '><summary class="muted" style="font-size:13px;cursor:pointer">Advanced: a card only they use</summary>' +
+        '<div class="notice" style="margin:8px 0"><span>Only tick a <b>supplementary card that they alone use</b>. Every purchase on a ticked card is counted as theirs — never tick your own card.</span></div><div class="list" style="padding:2px 14px">';
       cl.forEach(function (c) { var ow = owners['c:' + c.key]; h += chk('data-pcard', c.key, esc(c.bank) + ' •' + esc(c.last4) + (c.name ? ' · ' + esc(c.name) : ''), ow && ow.id !== p.id ? 'now: ' + esc(ow.name) : '', (p.cards || []).indexOf(c.key) >= 0); });
-      h += '</div>';
-    }
-    var apps = {}; data.subs.forEach(function (x) { if (!apps[x.app]) apps[x.app] = x; });
-    var al = Object.keys(apps);
-    if (al.length) {
-      h += '<div class="label" style="margin:12px 0 4px;font-size:13px">Subscriptions that are theirs</div><div class="list" style="padding:2px 14px">';
-      al.forEach(function (a) { var x = apps[a], ow = owners['a:' + a.toUpperCase()]; h += chk('data-papp', a, esc(x.label || a), money(x.amount, x.cur) + ' · ' + PERIOD[x.period] + (ow && ow.id !== p.id ? ' · now: ' + esc(ow.name) : '') + (x.active ? '' : ' · ended'), (p.apps || []).some(function (y) { return y.toUpperCase() === a.toUpperCase(); })); });
-      h += '</div>';
+      h += '</div></details>';
     }
     h += '<div class="stats">' + field('Count from (optional)', '<input id="pfrom" type="date" value="' + esc(p.from || '') + '">') + field('They owed you then', '<input id="popen" type="number" inputmode="decimal" value="' + (p.opening || 0) + '">') + '</div>';
     h += '<label style="display:flex;gap:10px;align-items:center;margin:10px 0;font-size:14px"><input type="checkbox" id="plag" style="width:auto" ' + (p.payLag ? 'checked' : '') + '> They usually pay a month\'s charges during the next month</label>';
@@ -1480,6 +1496,7 @@
     if (e.key === 'Enter' && e.target.id === 'askIn' && e.target.value.trim()) askClaude(e.target.value.trim());
   });
   document.addEventListener('input', function (e) {
+    if (e.target.id === 'pfilter') { var q = e.target.value.toLowerCase(); document.querySelectorAll('#papps [data-name]').forEach(function (r) { r.style.display = r.dataset.name.indexOf(q) >= 0 ? '' : 'none'; }); return; }
     if (e.target.id === 'psearch') {
       peopleSearch = e.target.value; var pp = e.target.selectionStart; render();
       var ps = $('#psearch'); ps.focus(); ps.setSelectionRange(pp, pp); return;

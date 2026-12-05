@@ -683,6 +683,7 @@
         // an app/subscription you assigned explicitly ("Whose subscription is this?") wins over cards and shop names, including "Me"
         var ao = (state.appOwner || {})[upper(t.app)];
         var rp = ao ? (ao === 'me' ? null : pmap[ao] || null) : (byApp(t.app) || byCard(t.cardKey) || byRule(mm));
+        if (t.isMove) rp = null;   // money moves (Fawry, wallets) are yours unless you choose otherwise on the charge
         t.owner = o.owner || (rp ? rp.id : 'me');
         if (t.owner !== 'me' && !pmap[t.owner]) t.owner = 'me';
         t.autoOwner = !o.owner && t.owner !== 'me';
