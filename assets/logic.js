@@ -331,15 +331,26 @@
   }
 
   // Apps people use to move money from a credit card (cash out / pay another card). Charges to these are not spending.
+  // How each one shows up in bank SMS varies; every entry can be edited, switched off, or added to in Settings.
   var MOVE_TOOLS = [
-    { id: 'fawry', name: 'Fawry', match: ['MY FAWRY', 'FAWRY'], fee: 1, on: true },
+    { id: 'fawry', name: 'Fawry (myFawry app)', match: ['MY FAWRY', 'MYFAWRY', 'FAWRY CASH', 'FAWRY WALLET'], fee: 1, on: true },   // FawryPF*shop / FAWRY*shop = buying at a shop, not a move
     { id: 'vodafone', name: 'Vodafone Cash', match: ['VODAFONE CASH', 'VODAFONECASH', 'VF CASH', 'VFCASH', 'VF-CASH', 'فودافون كاش'], fee: 1, on: true },
     { id: 'etisalat', name: 'e& cash (Etisalat Cash)', match: ['ETISALAT CASH', 'ETISALATCASH', 'E& CASH', 'E&CASH', 'E& MONEY', 'اتصالات كاش'], fee: 1, on: true },
     { id: 'orange', name: 'Orange Cash', match: ['ORANGE CASH', 'ORANGE MONEY', 'اورنج كاش'], fee: 1, on: true },
     { id: 'wepay', name: 'WE Pay', match: ['WE PAY', 'WEPAY'], fee: 1, on: true },
+    { id: 'telda', name: 'Telda', match: ['TELDA'], fee: 0, on: true },
+    { id: 'halan', name: 'MNT-Halan wallet', match: ['HALAN', 'MNT-HALAN', 'حالا'], fee: 1, on: false },
+    { id: 'bmwallet', name: 'BM Wallet (Banque Misr)', match: ['BM WALLET', 'محفظة بنك مصر'], fee: 0, on: false },
+    { id: 'phonecash', name: 'NBE Phone Cash', match: ['PHONE CASH', 'فون كاش'], fee: 0, on: false },
+    { id: 'cibwallet', name: 'CIB Smart Wallet', match: ['SMART WALLET', 'CIB WALLET'], fee: 0, on: false },
+    { id: 'meeza', name: 'Meeza wallet / prepaid top-up', match: ['MEEZA WALLET', 'MEEZA TOPUP', 'MEEZA TOP UP', 'ميزة'], fee: 0, on: false },
     { id: 'masary', name: 'Masary', match: ['MASARY', 'مصاري'], fee: 1, on: false },
     { id: 'aman', name: 'Aman', match: ['AMAN E-PAY', 'AMAN HOLDING', 'AMAN PAY'], fee: 1, on: false },
-    { id: 'damen', name: 'Damen', match: ['DAMEN'], fee: 1, on: false }
+    { id: 'damen', name: 'Damen', match: ['DAMEN'], fee: 1, on: false },
+    { id: 'bee', name: 'Bee', match: ['BEE PAY', 'BEE E-PAY', 'BEEPAY'], fee: 1, on: false },
+    { id: 'sahl', name: 'Sahl', match: ['SAHL APP', 'SAHL PAY'], fee: 1, on: false },
+    { id: 'khazna', name: 'Khazna', match: ['KHAZNA'], fee: 0, on: false },
+    { id: 'lucky', name: 'Lucky ONE', match: ['LUCKY ONE', 'LUCKYONE'], fee: 0, on: false }
   ];
   function moveTools(state) {
     var list = state.moveTools || MOVE_TOOLS.map(function (t) { return JSON.parse(JSON.stringify(t)); });
@@ -875,7 +886,59 @@
       nextDue: cardList.filter(function (c) { return c.dueRef && c.dueStatus !== 'paid'; }).sort(function (a, b) { return a.dueRef - b.dueRef; })[0] || null
     };
 
-    return { txs: txs.slice().reverse(), apps: apps, subs: subs, moves: moves, cards: cardList, cardMap: cards, people: ledgers, peopleMap: lmap, gameyas: gameyas, sharedTotal: sharedTotal, unknown: unknown, declined: declined, totals: totals };
+    // ---- Money trail: where did moved money go? ----
+    // Cash-outs close together (Fawry, wallets…) form one session; then follow the cash: deposits to a card
+    // (e.g. BM HUB cash machines), ATM / branch cash deposits, wallet top-ups to your account, within 3 days.
+    var trail = [];
+    if (state.trackTrail !== false) {
+      var mvs = txs.filter(function (t) { return t.isMove && !t.hidden; }).sort(function (a, b) { return a.time - b.time; });
+      mvs.forEach(function (t) {
+        var last = trail[trail.length - 1];
+        if (last && t.time - last.end <= 3 * 3600000) { last.moves.push(t); last.end = t.time; }
+        else trail.push({ id: t.id, start: t.time, end: t.time, moves: [t] });
+      });
+      var used = {}, links = state.moveLinks || {};
+      Object.keys(links).forEach(function (k) { (links[k] || []).forEach(function (id) { used[id] = k; }); });
+      var salaryRe = new RegExp((state.incomeNames || []).map(function (x) { return x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') || '^$', 'i');
+      var cashLike = function (t) {
+        if (t.hidden || t.person || t.refund) return false;
+        if (t.kind === 'acct_in') return /(\bATM\b|CASH|DEPOSIT|ايداع|إيداع|نقد|BRANCH|فرع|FAWRY|فوري|WALLET|محفظة|VODAFONE|ETISALAT|ORANGE|WE PAY)/i.test(t.party || '') && !salaryRe.test(t.party || '');
+        if (t.kind === 'card_payment') return !/(FROM YOUR .*ACCOUNT|حسابك|REFUND|CASHBACK)/i.test(t.party || '');
+        return false;
+      };
+      var byId = {}; txs.forEach(function (t) { byId[t.id] = t; });
+      trail.forEach(function (S) {
+        S.total = S.moves.reduce(function (a, t) { return a + t.egp; }, 0);
+        S.fee = S.moves.reduce(function (a, t) { return a + (t.moveFee || 0); }, 0);
+        S.net = S.total - S.fee;
+        S.tools = S.moves.map(function (t) { return t.moveTool; }).filter(function (x, i, a) { return a.indexOf(x) === i; });
+        S.from = S.moves.map(function (t) { return t.cardKey; }).filter(function (x, i, a) { return a.indexOf(x) === i; });
+        S.left = S.net; S.dest = [];
+        if (links[S.id]) { S.manual = true; links[S.id].forEach(function (id) { var t = byId[id]; if (t) { S.dest.push({ t: t, amount: t.egp }); S.left -= t.egp; } }); }
+      });
+      // follow the cash first-in-first-out: a deposit takes from the oldest open cash-out made within the 3 days before it
+      // (cash from several sessions is often deposited together, and one session can be split over several deposits)
+      var deps = txs.filter(function (t) { return !used[t.id] && cashLike(t); }).sort(function (a, b) { return a.time - b.time; });
+      var chrono = trail.filter(function (S) { return !S.manual; });
+      deps.forEach(function (t) {
+        var need = t.egp;
+        chrono.forEach(function (S) {
+          if (need <= 0.5 || S.left <= 0.5) return;
+          if (t.time < S.start - 1800000 || t.time - S.end > 72 * 3600000) return;
+          var take = Math.min(need, S.left);
+          S.dest.push({ t: t, amount: take, part: take < t.egp - 0.5 }); S.left -= take; need -= take;
+        });
+      });
+      trail.forEach(function (S) {
+        S.dest.forEach(function (d) { d.t.trailOf = S.id; });
+        S.landed = S.dest.reduce(function (a, d) { return a + d.amount; }, 0);
+        S.untraced = Math.max(0, Math.round((S.net - S.landed) * 100) / 100);
+        S.moves.forEach(function (t) { t.trail = S; });
+      });
+      trail.reverse();
+    }
+
+    return { trail: trail, txs: txs.slice().reverse(), apps: apps, subs: subs, moves: moves, cards: cardList, cardMap: cards, people: ledgers, peopleMap: lmap, gameyas: gameyas, sharedTotal: sharedTotal, unknown: unknown, declined: declined, totals: totals };
   }
 
   var api = { upper: upper, BANK_NAMES: BANK_NAMES, parseEgypt: parseEgypt, moveTools: moveTools, MOVE_TOOLS: MOVE_TOOLS, parseCustom: parseCustom, appName: appName, parseSms: parseSms, compute: compute, defaultState: defaultState, mergeState: mergeState, hash: hash, parseYmd: parseYmd };

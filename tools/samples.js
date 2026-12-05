@@ -26,5 +26,7 @@ var add = function (when, body) { SAMPLES.push({ address: 'demo', date: D(when),
 });
 add(d(2, b, '15:00'), 'HSBC Credit Card ending *** 1234 Statement Date 01/' + b.m + '/' + b.y + '. Total Amt Due EGP 4,210.50, Due Date 26/' + b.m + '/' + b.y + '. Min. Amt Due EGP 210.52. Please ignore if paid.');
 add(d(7, c, '16:00'), 'Your Credit Card ending with *** 1234 has been used for EGP 4040.00 on ' + dd(7, c) + ' at MY FAWRY. Your available limit is EGP 112000.00');
+// the cash from that Fawry cash-out, deposited at an ATM into the bank account the next day
+add(d(8, c, '11:30'), 'From HSBC: ' + tt(8, c) + ' ATM Cash Deposit to 012-345***-001 EGP 3,000.00+ Your available balance is EGP 61,500.00');
 add(d(10, c, '12:00'), 'Your HSBC Account ********9001 was debited with IPN outward transfer for EGP 1,500.00 on ' + dash(10, c) + ' 12:00 to OMAR AHMED with reference 9f8e7d6c. For further details, please contact HSBC call centre');
 if (typeof module !== 'undefined') module.exports = SAMPLES;

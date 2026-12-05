@@ -391,6 +391,30 @@
       '</table><div class="muted" style="font-size:12px;margin:6px 2px">Owed = tracked apps + gam\'eya installments + money you lent. Balance above 0 = they owe you.</div></div>';
     return h;
   }
+  // ----- Money trail: cash-outs (Fawry, wallets) and where the cash landed -----
+  function destName(t) {
+    if (t.kind === 'card_payment') return bankTitle(t.bank) + ' •' + t.last4 + ' card';
+    return bankTitle(t.bank) + ' account' + (t.party ? ' · ' + t.party : '');
+  }
+  function trailRow(S) {
+    var fromTxt = S.from.map(function (k) { var c = data.cardMap[k]; return c ? c.bank + ' •' + c.last4 : k; }).join(', ');
+    var to = {}; S.dest.forEach(function (d) { var k = destName(d.t); to[k] = (to[k] || 0) + d.amount; });
+    var toTxt = Object.keys(to).map(function (k) { return esc(k) + ' <b class="num">' + fmt(to[k], 0) + '</b>'; }).join(' · ');
+    return '<button class="item" data-act="trailOpen" data-id="' + S.id + '" style="align-items:flex-start"><div class="appicon" style="background:linear-gradient(135deg,#f5c542,#c8901c);color:#111">⇄</div><div class="mid"><div class="t">' + esc(S.tools.join(' + ')) + ' ×' + S.moves.length + ' · from ' + esc(fromTxt) + '</div>' +
+      '<div class="s" style="white-space:normal;display:block;line-height:1.5">' + dlong(S.start) + ' · got ' + fmt(S.net, 0) + ' (fee ' + fmt(S.fee, 0) + ')<br>' + (toTxt ? '→ ' + toTxt : '→ <span class="muted">no deposit found</span>') +
+      (S.untraced > 1 ? ' <span class="pill warn">' + fmt(S.untraced, 0) + ' not traced</span>' : ' <span class="pill good">all traced</span>') + (S.manual ? ' <span class="pill">set by you</span>' : '') + '</div></div></button>';
+  }
+  function trailSheet(id) {
+    var S = (data.trail || []).filter(function (x) { return x.id === id; })[0]; if (!S) return;
+    var inS = {}; S.dest.forEach(function (d) { inS[d.t.id] = d; });
+    var cand = data.txs.filter(function (t) { return (t.kind === 'acct_in' || t.kind === 'card_payment') && !t.hidden && t.time >= S.start - 3600000 && t.time <= S.end + 5 * 86400000; }).sort(function (a, b) { return a.time - b.time; });
+    var h = '<h2>Where did it go?</h2><div class="subt">' + esc(S.tools.join(' + ')) + ' · ' + dlong(S.start) + ': ' + S.moves.length + ' cash-out' + (S.moves.length > 1 ? 's' : '') + ', ' + money(S.total, 'EGP', 0) + ' charged, ' + money(S.net, 'EGP', 0) + ' received after fees.</div>';
+    h += '<div class="list" style="padding:2px 12px;margin-bottom:10px">' + S.moves.map(function (t) { return '<div class="kv"><span>' + esc(t.merchant) + '<br><span class="muted" style="font-size:12px">' + dshort(t.time) + ' ' + hm(t.time) + ' · ' + esc(t.bank) + ' •' + esc(t.last4) + '</span></span><b class="num">' + fmt(t.egp, 0) + '</b></div>'; }).join('') + '</div>';
+    h += '<div class="label" style="font-size:13px;margin-bottom:4px">Money that came in over the next 5 days — tick where this cash went</div><div class="list" style="padding:2px 12px">' +
+      (cand.length ? cand.map(function (t) { var d = inS[t.id]; return '<label class="kv" style="cursor:pointer"><span>' + esc(destName(t)) + '<br><span class="muted" style="font-size:12px">' + dshort(t.time) + ' ' + hm(t.time) + (d && d.part ? ' · ' + fmt(d.amount, 0) + ' of it from here' : '') + (t.trailOf && t.trailOf !== S.id ? ' · linked to another cash-out' : '') + '</span></span><span style="display:flex;gap:10px;align-items:center"><b class="num">' + fmt(t.egp, 0) + '</b><input type="checkbox" style="width:auto" data-trail="' + t.id + '"' + (d ? ' checked' : '') + '></span></label>'; }).join('') : '<div class="empty">Nothing came in.</div>') + '</div>';
+    h += '<div class="btnrow mt"><button class="btn" data-act="trailSave" data-id="' + S.id + '">Save</button>' + (S.manual ? '<button class="btn ghost" data-act="trailAuto" data-id="' + S.id + '">Back to automatic</button>' : '') + '</div>';
+    openSheet(h);
+  }
   function personEditSheet(id) {
     var p = id ? (state.people.filter(function (x) { return x.id === id; })[0] || {}) : { name: '', names: [], rules: [], from: '', opening: 0, payLag: false };
     var h = '<h2>' + (id ? 'Edit ' + esc(p.name) : 'Add a shared person') + '</h2><div class="subt">A partner, family member or friend who uses your credit cards.</div>';
@@ -472,6 +496,7 @@
     if (t.person && t.kind === 'purchase') chips += '<span class="pill aly">' + esc(personName(t.person)) + (t.autoOwner ? ' · auto' : '') + '</span>';
     if (t.person && t.kind !== 'purchase') chips += '<span class="pill ' + (t.purpose === 'review' ? 'warn' : 'aly') + '">' + esc(personName(t.person)) + ' · ' + (PURPOSE[t.purpose] || '') + '</span>';
     if (t.isMove) chips += '<span class="pill warn">' + esc(t.moveTool || 'Money move') + ' · fee ' + fmt(t.moveFee) + '</span>';
+    if (t.trailOf && state.trackTrail !== false) chips += '<span class="pill">cash from a money move</span>';
     if (t.cashback) chips += '<span class="pill good">Cashback</span>';
     if (t.debit) chips += '<span class="pill">Debit</span>';
     if (t.isSub) chips += '<span class="pill blue">' + PERIOD[t.subPeriod] + '</span>';
@@ -575,6 +600,10 @@
         Object.keys(byTool).map(function (k) { var b = byTool[k]; return '<div class="kv"><span>' + esc(k) + ' · ' + b.n + '×</span><span class="num">' + money(b.sum, 'EGP', 0) + ' <span class="muted" style="font-size:12px">fee ' + fmt(b.fee, 0) + '</span></span></div>'; }).join('') +
         Object.keys(byCard).map(function (k) { var c = data.cardMap[k]; return '<div class="kv"><span>From ' + esc(c ? c.bank + ' •' + c.last4 : k) + '</span><span class="num">' + money(byCard[k]) + '</span></div>'; }).join('') +
         '<div class="kv"><span>' + mv.length + ' moves</span><span style="color:var(--accent)">See all ›</span></div></button>';
+      if (state.trackTrail !== false && data.trail && data.trail.length) {
+        var tr = data.trail.filter(function (S) { return S.start >= from && S.start < to; });
+        if (tr.length) h += '<div class="section-title">Where the money went</div><div class="list">' + tr.slice(0, 12).map(trailRow).join('') + '</div>';
+      }
     }
 
     Object.keys(data.apps).forEach(function (name) {
@@ -764,7 +793,14 @@
   // ---------- Salary: EGP or linked to a foreign currency, with bonuses ----------
   // state.salary = { cur:'EGP'|'EUR'|..., base:<monthly amount in cur>, rateRule:'prev'|'same', payday:25,
   //   half:{on, months:[6,12], pct:50}, perf:{on, months:[3,9], kind:'pct'|'fixed', value} }
-  function myTools() { if (!state.moveTools) state.moveTools = CT.moveTools({ moveRules: [] }); return state.moveTools; }
+  function myTools() {
+    if (!state.moveTools) state.moveTools = CT.moveTools({ moveRules: [] });
+    // older Fawry entry matched every 'FAWRY' charge, including shop purchases paid through Fawry (FawryPF*…)
+    state.moveTools.forEach(function (x) { if (x.id === 'fawry' && (x.match || []).indexOf('FAWRY') >= 0) { x.match = CT.MOVE_TOOLS[0].match.slice(); x.name = CT.MOVE_TOOLS[0].name; } });
+    // add apps that were added to Flosna after you set yours up
+    (CT.MOVE_TOOLS || []).forEach(function (t) { if (!state.moveTools.some(function (x) { return x.id === t.id; })) state.moveTools.push(JSON.parse(JSON.stringify(t))); });
+    return state.moveTools;
+  }
   function toolSheet(i) {
     var t = i != null && i !== '' ? myTools()[+i] : { name: '', match: [], fee: 1, on: true };
     var h = '<h2>' + (t.name ? esc(t.name) : 'Add a money-move app') + '</h2><div class="subt">Any app or service you use to take money out of a credit card or pay one card from another.</div>';
@@ -1168,6 +1204,7 @@
       (A && A.canNotify && !A.canNotify() ? '<div class="notice" style="margin-top:8px"><span>Notifications are blocked for Flosna.</span><button class="btn small ghost" data-act="notifyAsk">Allow</button></div>' : '') +
       '<div class="muted" style="font-size:12.5px;margin-top:8px">' + (nc.on ? (up.length ? 'Next: <b>' + esc(up[0].title) + '</b> · ' + dlong(up[0].at) + ' ' + hm(up[0].at) + ' (' + up.length + ' planned)' : 'Nothing due soon.') : 'Off') + '</div>' +
       (A && A.testNotify ? '<button class="btn small ghost mt" data-act="notifyTest">Send a test notification</button>' : '') + '</div>';
+    h += '<div class="section-title">Money trail</div><div class="list" style="padding:4px 14px 10px"><label class="kv" style="cursor:pointer"><span>Track where moved money goes<br><span class="muted" style="font-size:12px">Follows Fawry / wallet cash-outs to the card or account deposits made in the next 3 days. Shown under Spending → Where the money went.</span></span><input type="checkbox" style="width:auto" data-act="trailToggle" ' + (state.trackTrail !== false ? 'checked' : '') + '></label></div>';
     h += '<div class="section-title">Money-move apps <button data-act="toolEdit">+ Add app</button></div><div class="muted" style="font-size:12.5px;margin:-4px 2px 8px">Card charges to these apps move money (cash out, pay another card) — they are not counted as spending.</div><div class="list" style="padding:4px 14px">' +
       myTools().map(function (t, i) { return '<div class="kv"><label style="display:flex;gap:10px;align-items:center;flex:1"><input type="checkbox" style="width:auto" data-act="toolToggle" data-i="' + i + '" ' + (t.on ? 'checked' : '') + '><span>' + esc(t.name) + '<br><span class="muted" style="font-size:11.5px">' + esc((t.match || []).join(', ')) + '</span></span></label><span style="display:flex;gap:6px;align-items:center"><input type="number" inputmode="decimal" style="width:64px;padding:6px 8px" data-set="toolFee:' + i + '" value="' + esc(t.fee) + '"><span class="muted">%</span><button class="muted" data-act="toolEdit" data-i="' + i + '">✎</button></span></div>'; }).join('') + '</div>';
     var auto = ratesAuto();
@@ -1527,6 +1564,10 @@
       case 'salaryEdit': salarySheet(); break;
       case 'pickCharges': pick.q = ''; pickSheet(el.dataset.id); break;
       case 'trackApps': trackSheet(el.dataset.id); break;
+      case 'trailOpen': trailSheet(el.dataset.id); break;
+      case 'trailSave': { state.moveLinks = state.moveLinks || {}; state.moveLinks[el.dataset.id] = [].slice.call(sh.querySelectorAll('input[data-trail]')).filter(function (i) { return i.checked; }).map(function (i) { return i.getAttribute('data-trail'); }); save(); closeSheet(); render(); toast('Saved'); break; }
+      case 'trailAuto': if (state.moveLinks) delete state.moveLinks[el.dataset.id]; save(); closeSheet(); render(); break;
+      case 'trailToggle': state.trackTrail = el.checked; save(); render(); return;
       case 'perfFromHint': {
         state.salary = state.salary || {};
         var pm = el.dataset.m.split(',').map(Number).filter(Boolean), cur = state.salary.perf || { kind: 'pct', value: 10, months: [] };
