@@ -188,6 +188,7 @@
       overrides: {},        // txId -> {owner, person, egp, purpose, note, hidden, move}
       manual: [],           // {id, person, kind:'payment'|'charge'|'lent', amount, date, note}
       pasted: [],           // {body, date}
+      gameyas: [],
       people: [],           // shared people: {id, name, names:[], rules:[], cards:[cardKey], apps:[app], from:'yyyy-mm-dd', opening, payLag}
       moveRules: ['MY FAWRY'], // card charges that only move money (cash out), not spending
       moveFeePct: 1,
@@ -579,6 +580,43 @@
       else if (m.kind === 'lent') l.lent += m.amount;
       else if (m.kind === 'payment') l.paid += m.amount;
     });
+    // ---- Gam'eya (rotating savings group): yours, or run through you for a shared person ----
+    // g = {id, name, amount (monthly installment), months, start:'yyyy-mm', dueDay, turns:[1-based month numbers you/they get paid],
+    //      owner:'me'|personId, payTo:'name on your transfers', ticks:{'yyyy-mm':{paid:bool, got:bool}}}
+    var nowT = Date.now();
+    var gameyas = (state.gameyas || []).map(function (g) {
+      var st = /^(\d{4})-(\d{2})/.exec(g.start || ''), n = Math.max(1, +g.months || 10), amt = +g.amount || 0;
+      if (!st) return null;
+      var turns = (g.turns || []).map(Number).filter(function (x) { return x >= 1 && x <= n; });
+      var payout = turns.length ? amt * n / turns.length : 0;
+      var payRe = g.payTo ? new RegExp(String(g.payTo).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') : null;
+      var sched = [], ticks = g.ticks || {};
+      for (var i = 0; i < n; i++) {
+        var d = new Date(+st[1], +st[2] - 1 + i, Math.min(+g.dueDay || 1, 28));
+        var ym = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+        var tk = ticks[ym] || {}, auto = null;
+        if (payRe && tk.paid == null) {
+          var ms = new Date(d.getFullYear(), d.getMonth(), 1).getTime(), me = new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime();
+          auto = txs.filter(function (t) { return t.kind === 'acct_out' && !t.hidden && t.time >= ms && t.time < me && payRe.test(t.party || '') && t.egp >= amt * 0.95; })[0] || null;
+        }
+        var isTurn = turns.indexOf(i + 1) >= 0;
+        sched.push({ i: i + 1, ym: ym, time: d.getTime(), due: amt, past: d.getTime() <= nowT, paid: tk.paid != null ? !!tk.paid : !!auto, auto: auto, turn: isTurn, payout: isTurn ? payout : 0, got: !!tk.got });
+      }
+      var paidSum = sched.filter(function (x) { return x.paid; }).length * amt;
+      var dueSum = sched.filter(function (x) { return x.past; }).length * amt;
+      var gotSum = sched.filter(function (x) { return x.turn && x.got; }).reduce(function (a, x) { return a + x.payout; }, 0);
+      var next = sched.filter(function (x) { return !x.past || (!x.paid); })[0] || null;
+      var nextTurn = sched.filter(function (x) { return x.turn && !x.got; })[0] || null;
+      return { g: g, id: g.id, name: g.name || "Gam'eya", owner: g.owner || 'me', amount: amt, months: n, total: amt * n, payout: payout, sched: sched,
+        paidSum: paidSum, dueSum: dueSum, gotSum: gotSum, behind: Math.max(0, dueSum - paidSum), next: next, nextTurn: nextTurn, done: sched.every(function (x) { return x.past; }) };
+    }).filter(Boolean);
+    // a gam'eya you run for a shared person: each installment due is something they owe you
+    gameyas.forEach(function (G) {
+      var l = lmap[G.owner]; if (!l) return;
+      l.gam = (l.gam || []).concat([G]);
+      l.chargesTotal += G.dueSum;
+    });
+
     ledgers.forEach(function (l) {
       l.balance = Math.round((Number(l.person.opening || 0) + l.chargesTotal + l.lent - l.paid) * 100) / 100;
       var last = l.payments.slice().sort(function (a, b) { return b.time - a.time; })[0];
@@ -659,7 +697,7 @@
       nextDue: cardList.filter(function (c) { return c.dueRef && c.dueStatus !== 'paid'; }).sort(function (a, b) { return a.dueRef - b.dueRef; })[0] || null
     };
 
-    return { txs: txs.slice().reverse(), apps: apps, subs: subs, moves: moves, cards: cardList, cardMap: cards, people: ledgers, peopleMap: lmap, sharedTotal: sharedTotal, unknown: unknown, declined: declined, totals: totals };
+    return { txs: txs.slice().reverse(), apps: apps, subs: subs, moves: moves, cards: cardList, cardMap: cards, people: ledgers, peopleMap: lmap, gameyas: gameyas, sharedTotal: sharedTotal, unknown: unknown, declined: declined, totals: totals };
   }
 
   var api = { parseCustom: parseCustom, appName: appName, parseSms: parseSms, compute: compute, defaultState: defaultState, mergeState: mergeState, hash: hash, parseYmd: parseYmd };

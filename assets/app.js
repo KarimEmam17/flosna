@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var A = window.Android || null;
-  var state, sms = [], data, tab = 'cards', filter = 'all', search = '', sheetOpen = null, sharedId = null, spendRange = 'month', spendWho = 'me';
+  var state, sms = [], data, tab = 'cards', filter = 'all', search = '', sheetOpen = null, sharedId = null, gamId = null, spendRange = 'month', spendWho = 'me';
 
   // ---------- storage ----------
   function load() {
@@ -203,6 +203,7 @@
   // ----- Shared people (partner / family who use your cards) -----
   function personName(id) { var l = data.peopleMap[id]; return l ? l.person.name : 'Someone'; }
   function viewShared() {
+    if (gamId) return viewGam(gamId);
     if (sharedId && data.peopleMap[sharedId]) return viewPerson(sharedId);
     var h = '<div class="hero"><div class="label">People who use your cards</div><div class="big num">' + (data.people.length ? money(Math.abs(data.sharedTotal)) : '—') + '</div>' +
       '<div class="sub">' + (data.people.length ? (data.sharedTotal >= 0 ? 'owed to you in total' : 'you owe them in total') : 'Add a partner, family member or friend who uses your credit cards. Flosna tracks their charges, what they paid you back, and what they owe.') + '</div></div>';
@@ -214,7 +215,8 @@
         '<div class="mid"><div class="t">' + esc(p.name) + '</div><div class="s"><span>' + l.charges.length + ' charges · ' + l.payments.length + ' payments' + ((p.cards || []).length ? ' · ' + p.cards.length + ' card' + (p.cards.length > 1 ? 's' : '') : '') + ((p.apps || []).length ? ' · ' + p.apps.length + ' sub' + (p.apps.length > 1 ? 's' : '') : '') + '</span>' + (l.review ? '<span class="pill warn">' + l.review + ' to label</span>' : '') + '</div></div>' +
         '<div class="amt num ' + (l.balance < 0 ? 'plus' : '') + '">' + fmt(Math.abs(l.balance)) + '<small>' + (l.balance >= 0 ? 'owes you' : 'you owe') + '</small></div></button>';
     });
-    return h + '</div>';
+    h += '</div>' + gamSection(data.gameyas);
+    return h;
   }
   function viewPerson(id) {
     var l = data.peopleMap[id], p = l.person, owes = l.balance >= 0;
@@ -225,6 +227,7 @@
       '<div class="stats"><div class="stat"><div class="l">Charges + lent</div><div class="v num">' + money(l.chargesTotal + l.lent, 'EGP', 0) + '</div></div><div class="stat"><div class="l">Paid back</div><div class="v num" style="color:var(--good)">' + money(l.paid, 'EGP', 0) + '</div></div></div></div>';
     if (l.review) h += '<div class="notice"><span>' + l.review + ' transfer(s) to ' + esc(p.name) + ' need a label.</span><button class="btn small ghost" data-act="reviewPerson" data-id="' + p.id + '">Review</button></div>';
     h += '<div class="btnrow mt"><button class="btn small" data-act="addManual" data-kind="payment" data-person="' + p.id + '">+ Paid me</button><button class="btn small ghost" data-act="addManual" data-kind="charge" data-person="' + p.id + '">+ Charge</button><button class="btn small ghost" data-act="addManual" data-kind="lent" data-person="' + p.id + '">+ Lent</button></div>';
+    if (l.gam && l.gam.length) h += gamSection(l.gam, 'Their gam\'eya');
     var pc = (p.cards || []).map(function (k) { return data.cardMap[k]; }).filter(Boolean);
     if (pc.length) h += '<div class="section-title">Their cards</div><div class="list" style="padding:2px 14px">' + pc.map(function (c) { var sp = l.charges.filter(function (t) { return t.cardKey === c.key; }).reduce(function (a, t) { return a + t.egp; }, 0); return '<div class="kv"><span>' + esc(c.bank) + ' •' + esc(c.last4) + '</span><span class="num">' + money(sp, 'EGP', 0) + ' charged</span></div>'; }).join('') + '</div>';
     var pSubs = data.subs.filter(function (x) { return x.owner === p.id && x.active; });
@@ -266,6 +269,46 @@
     h += '<div class="stats">' + field('Count from (optional)', '<input id="pfrom" type="date" value="' + esc(p.from || '') + '">') + field('They owed you then', '<input id="popen" type="number" inputmode="decimal" value="' + (p.opening || 0) + '">') + '</div>';
     h += '<label style="display:flex;gap:10px;align-items:center;margin:10px 0;font-size:14px"><input type="checkbox" id="plag" style="width:auto" ' + (p.payLag ? 'checked' : '') + '> They usually pay a month\'s charges during the next month</label>';
     h += '<div class="btnrow mt"><button class="btn" data-act="personSave" data-id="' + (id || '') + '">Save</button>' + (id ? '<button class="btn danger" data-act="personDel" data-id="' + id + '">Remove</button>' : '') + '</div>';
+    openSheet(h);
+  }
+
+  // ----- Gam'eya (rotating savings group) -----
+  function gamOwnerName(G) { return G.owner === 'me' ? 'You' : personName(G.owner); }
+  function gamRow(G) {
+    var nx = G.nextTurn, sub = G.done ? 'finished' : (G.behind ? '<span class="pill warn">' + fmt(G.behind, 0) + ' behind</span>' : 'up to date') + (nx ? ' · payout ' + MON[new Date(nx.time).getMonth()] + ' ' + new Date(nx.time).getFullYear() : '');
+    return '<button class="item" data-act="openGam" data-id="' + G.id + '"><div class="appicon" style="border-radius:14px;background:' + appGrad(G.name) + '">🤝</div><div class="mid"><div class="t">' + esc(G.name) + ' <span class="pill' + (G.owner === 'me' ? '' : ' aly') + '">' + esc(gamOwnerName(G)) + '</span></div><div class="s"><span>' + fmt(G.amount, 0) + ' / month · ' + G.months + ' months · ' + sub + '</span></div></div><div class="amt num">' + fmt(G.payout, 0) + '<small>payout</small></div></button>';
+  }
+  function gamSection(list, title) {
+    var h = '<div class="section-title">' + (title || "Gam'eya") + ' <button data-act="gamEdit">+ New gam\'eya</button></div><div class="list">';
+    return h + (list.length ? list.map(gamRow).join('') : '<div class="empty">A gam\'eya for you or for someone you pay it for. Tap “+ New gam\'eya”.</div>') + '</div>';
+  }
+  function viewGam(id) {
+    var G = data.gameyas.filter(function (x) { return x.id === id; })[0];
+    if (!G) { gamId = null; return viewShared(); }
+    var h = '<button class="chip" data-act="closeGam" style="margin-bottom:12px">‹ Back</button>';
+    h += '<div class="hero"><div style="display:flex;justify-content:space-between;align-items:center"><div class="label">' + esc(G.name) + ' · ' + esc(gamOwnerName(G)) + '</div><button class="muted" style="font-size:13px" data-act="gamEdit" data-id="' + G.id + '">Edit</button></div>' +
+      '<div class="big num">' + money(G.payout, 'EGP', 0) + '</div><div class="sub">payout per turn · ' + fmt(G.amount, 0) + ' a month for ' + G.months + ' months (total ' + fmt(G.total, 0) + ')</div>' +
+      '<div class="stats"><div class="stat"><div class="l">Paid so far</div><div class="v num">' + money(G.paidSum, 'EGP', 0) + '</div></div><div class="stat"><div class="l">' + (G.behind ? 'Behind' : 'Received') + '</div><div class="v num" style="color:' + (G.behind ? 'var(--bad)' : 'var(--good)') + '">' + money(G.behind || G.gotSum, 'EGP', 0) + '</div></div></div></div>';
+    if (G.owner !== 'me') h += '<div class="muted" style="font-size:12.5px;margin:8px 2px">Each installment due is added to what ' + esc(personName(G.owner)) + ' owes you; their transfers to you pay it off.</div>';
+    h += '<div class="section-title">Months</div><div class="list">';
+    G.sched.forEach(function (x) {
+      var d = new Date(x.time);
+      h += '<div class="item"><div class="mid"><div class="t">' + x.i + '. ' + MON[d.getMonth()] + ' ' + d.getFullYear() + '</div><div class="s"><span>' + (x.auto ? 'found transfer ' + dshort(x.auto.time) : x.past ? 'due' : 'upcoming') + '</span>' + (x.turn ? '<span class="pill good">payout ' + fmt(x.payout, 0) + '</span>' : '') + '</div></div>' +
+        '<div style="display:flex;gap:6px"><button class="chip' + (x.paid ? ' on' : '') + '" data-act="gamTick" data-id="' + G.id + '" data-ym="' + x.ym + '" data-f="paid">' + (x.paid ? '✓ paid' : 'paid?') + '</button>' +
+        (x.turn ? '<button class="chip' + (x.got ? ' on' : '') + '" data-act="gamTick" data-id="' + G.id + '" data-ym="' + x.ym + '" data-f="got">' + (x.got ? '✓ received' : 'received?') + '</button>' : '') + '</div></div>';
+    });
+    return h + '</div>';
+  }
+  function gamSheet(id) {
+    var g = id ? (state.gameyas.filter(function (x) { return x.id === id; })[0] || {}) : { name: "Gam'eya", amount: '', months: 10, start: ymd(Date.now()).slice(0, 7), dueDay: 1, turns: [], owner: 'me', payTo: '' };
+    var h = '<h2>' + (id ? 'Edit gam\'eya' : 'New gam\'eya') + '</h2><div class="subt">Everyone pays the same amount each month; each month one member takes the whole pot.</div>';
+    h += field('Name', '<input id="gn" value="' + esc(g.name || '') + '">');
+    h += field('Whose gam\'eya is it?', seg('gown', [['me', 'Mine']].concat(state.people.map(function (p) { return [p.id, p.name]; })), g.owner || 'me'));
+    h += '<div class="stats">' + field('Monthly installment (EGP)', '<input id="ga" type="number" inputmode="decimal" value="' + (g.amount || '') + '">') + field('Number of months', '<input id="gm" type="number" value="' + (g.months || 10) + '">') + '</div>';
+    h += '<div class="stats">' + field('First month', '<input id="gs" type="month" value="' + esc(g.start || '') + '">') + field('Pay by day', '<input id="gd" type="number" min="1" max="28" value="' + (g.dueDay || 1) + '">') + '</div>';
+    h += field('Payout turn(s) — month numbers, e.g. 5 or 5, 7 for two half turns', '<input id="gt" value="' + esc((g.turns || []).join(', ')) + '" placeholder="e.g. 5">');
+    h += field('Name on your transfers to the organizer (optional — ticks months automatically)', '<input id="gp" value="' + esc(g.payTo || '') + '" placeholder="e.g. MOHAMED ALI">');
+    h += '<div class="btnrow mt"><button class="btn" data-act="gamSave" data-id="' + (id || '') + '">Save</button>' + (id ? '<button class="btn danger" data-act="gamDel" data-id="' + id + '">Delete</button>' : '') + '</div>';
     openSheet(h);
   }
 
@@ -510,6 +553,7 @@
     out.subscriptions = data.subs.filter(function (x) { return x.active; }).map(function (x) { return { app: x.app, price: x.amount + ' ' + x.cur, period: x.period, next: ymd(x.next), owner: x.owner !== 'me' ? personName(x.owner) : 'me' }; });
     var mv12 = data.moves.filter(function (t) { return Date.now() - t.time < 365 * 86400000; });
     out.moneyMoves = { note: 'MY FAWRY charges used to take cash from a credit card (often to pay another card); 1% fee', last12mCharged: r2(mv12.reduce(function (a, t) { return a + t.egp; }, 0)), last12mFees: r2(mv12.reduce(function (a, t) { return a + t.moveFee; }, 0)) };
+    out.gameyas = data.gameyas.map(function (G) { return { name: G.name, owner: G.owner === 'me' ? 'me' : personName(G.owner), monthly: G.amount, months: G.months, payoutPerTurn: r2(G.payout), payoutMonths: G.sched.filter(function (x) { return x.turn; }).map(function (x) { return x.ym; }), paidSoFar: G.paidSum, behind: G.behind }; });
     out.sharedPeople = data.people.map(function (l) { return { name: l.person.name, owesMe: r2(l.balance), chargesOnMyCards: r2(l.chargesTotal), lent: r2(l.lent), paidBack: r2(l.paid), lastPayment: l.lastPayment ? ymd(l.lastPayment.time) : null }; });
     var incRe = new RegExp((state.incomeNames || ['TT Payment']).join('|'), 'i'), inc = {};
     data.txs.forEach(function (t) { if (t.kind === 'acct_in' && incRe.test(t.party || '') && t.time >= mS(5)) { var k2 = ymd(t.time).slice(0, 7); inc[k2] = (inc[k2] || 0) + t.egp; } });
@@ -575,26 +619,127 @@
     return h;
   }
 
-  // ---------- Income (salary deposits) ----------
+  // ---------- Salary: EGP or linked to a foreign currency, with bonuses ----------
+  // state.salary = { cur:'EGP'|'EUR'|..., base:<monthly amount in cur>, rateRule:'prev'|'same', payday:25,
+  //   half:{on, months:[6,12], pct:50}, perf:{on, months:[3,9], kind:'pct'|'fixed', value} }
+  function salCfg() {
+    var s = state.salary || {};
+    return { cur: s.cur || 'EGP', base: +s.base || 0, rateRule: s.rateRule || 'prev', payday: +s.payday || 25,
+      half: s.half || { on: false, months: [6, 12], pct: 50 }, perf: s.perf || { on: false, months: [3, 9], kind: 'pct', value: 100 } };
+  }
   function salaries() {
     var re = new RegExp((state.incomeNames || ['SALARY']).map(function (x) { return x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|'), 'i');
     return data.txs.filter(function (t) { return t.kind === 'acct_in' && !t.hidden && re.test(t.party || '') && t.egp >= (state.salaryMin || 3000); })
       .slice().sort(function (a, b) { return a.time - b.time; });
   }
+  function mkey(t) { var d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+  function prevKey(t) { var d = new Date(t); d.setDate(1); d.setMonth(d.getMonth() - 1); return mkey(d.getTime()); }
+  var fxBusy = false;
+  function loadFx(force) {
+    var cfg = salCfg();
+    if (cfg.cur === 'EGP') return;
+    state.fx = state.fx && state.fx.cur === cfg.cur ? state.fx : { cur: cfg.cur, months: {}, latest: null, fetched: 0 };
+    if (!A || !A.httpGet || fxBusy) return;
+    if (!force && Date.now() - (state.fx.fetched || 0) < 6 * 3600000) return;
+    fxBusy = true;
+    var from = new Date(); from.setMonth(from.getMonth() - 26); from.setDate(1);
+    A.httpGet('fxm', 'https://api.frankfurter.dev/v2/rates?base=' + cfg.cur + '&quotes=EGP&group=month&from=' + ymd(from.getTime()));
+    A.httpGet('fxl', 'https://api.frankfurter.dev/v2/rate/' + cfg.cur + '/EGP');
+  }
+  window.onHttp = function (id, res) {
+    try {
+      var j = JSON.parse(res.body);
+      if (id === 'fxm' && Array.isArray(j)) { j.forEach(function (r) { if (r.rate) state.fx.months[String(r.date).slice(0, 7)] = r.rate; }); state.fx.fetched = Date.now(); }
+      if (id === 'fxl' && j && j.rate) state.fx.latest = { rate: j.rate, date: j.date };
+      save();
+    } catch (e) {}
+    if (id === 'fxl') fxBusy = false;
+    if (tab === 'advisor') render();
+  };
+  // what one month's salary should be (in EGP) — base + any bonus that falls in that month
+  function salaryFor(y, m, cfg, rate) {
+    var mo = m + 1, inCur = cfg.base, parts = [{ k: 'Salary', v: cfg.base }];
+    if (cfg.half.on && cfg.half.months.indexOf(mo) >= 0) { var hv = cfg.base * (+cfg.half.pct || 50) / 100; inCur += hv; parts.push({ k: 'Half-month bonus', v: hv }); }
+    if (cfg.perf.on && cfg.perf.months.indexOf(mo) >= 0) { var pv = cfg.perf.kind === 'fixed' ? +cfg.perf.value || 0 : cfg.base * (+cfg.perf.value || 0) / 100; inCur += pv; parts.push({ k: 'Performance bonus', v: pv }); }
+    var r = cfg.cur === 'EGP' ? 1 : rate;
+    return { y: y, m: m, inCur: inCur, egp: r ? inCur * r : null, rate: r, parts: parts, bonus: parts.length > 1 };
+  }
   function salaryInfo() {
-    var S = salaries(), byM = {};
-    S.forEach(function (t) { var d = new Date(t.time), k = d.getFullYear() * 12 + d.getMonth(); if (!byM[k] || t.egp > byM[k].egp) byM[k] = t; });
-    var mains = Object.keys(byM).sort().slice(-12).map(function (k) { return byM[k]; });
-    var amts = mains.map(function (t) { return t.egp; }).sort(function (a, b) { return a - b; });
-    return { rows: mains, med: amts.length ? amts[Math.floor(amts.length / 2)] : null, last: S[S.length - 1] || null };
+    var cfg = salCfg(), fx = state.fx || { months: {} }, S = salaries(), foreign = cfg.cur !== 'EGP';
+    var rateFor = function (y, m) { // rate used for the salary paid in month m
+      if (!foreign) return 1;
+      var d = new Date(y, m, 1); if (cfg.rateRule === 'prev') d.setMonth(d.getMonth() - 1);
+      var k = mkey(d.getTime());
+      return fx.months[k] || (k >= mkey(Date.now()) && fx.latest ? fx.latest.rate : null) || (fx.latest ? fx.latest.rate : null);
+    };
+    // history: last 12 deposits with the implied foreign amount
+    var rows = S.slice(-12).map(function (t) {
+      var d = new Date(t.time), r = rateFor(d.getFullYear(), d.getMonth());
+      var exp = cfg.base ? salaryFor(d.getFullYear(), d.getMonth(), cfg, r) : null;
+      return { t: t, rate: foreign ? r : null, inCur: foreign && r ? t.egp / r : null, bonus: exp && exp.bonus };
+    });
+    // learn the base if not set: median of non-bonus months
+    if (!cfg.base) {
+      var vals = rows.filter(function (r) { return !r.bonus; }).map(function (r) { return foreign ? r.inCur : r.t.egp; }).filter(Boolean).sort(function (a, b) { return a - b; });
+      if (vals.length) { cfg.base = vals[Math.floor(vals.length / 2)]; cfg.learned = true; }
+    }
+    // the next 12 paydays
+    var now = new Date(), last = S[S.length - 1], start = new Date(now.getFullYear(), now.getMonth(), 1);
+    if (last && mkey(last.time) === mkey(now.getTime())) start.setMonth(start.getMonth() + 1);
+    var plan = [];
+    if (cfg.base) for (var i = 0; i < 12; i++) { var d = new Date(start.getFullYear(), start.getMonth() + i, 1); plan.push(salaryFor(d.getFullYear(), d.getMonth(), cfg, rateFor(d.getFullYear(), d.getMonth()))); }
+    var normal = cfg.base ? (foreign ? (rateFor(now.getFullYear(), now.getMonth()) ? cfg.base * rateFor(now.getFullYear(), now.getMonth()) : null) : cfg.base) : null;
+    var yearTotal = plan.reduce(function (a, p) { return a + (p.egp || 0); }, 0);
+    var ch = null;
+    if (foreign && fx.latest && fx.months[prevKey(Date.now())]) ch = (fx.latest.rate - fx.months[prevKey(Date.now())]) / fx.months[prevKey(Date.now())] * 100;
+    return { cfg: cfg, rows: rows, plan: plan, next: plan[0] || null, med: normal, yearTotal: yearTotal, last: last || null, foreign: foreign, latest: fx.latest, ch: ch };
   }
   function salaryPanel() {
-    var si = salaryInfo();
-    if (!si.rows.length) return '';
-    var h = '<div class="list mt" style="padding:14px 16px;border-left:3px solid var(--good)"><div style="font-weight:600">💼 Income</div>';
-    h += '<div class="kv" style="margin-top:6px"><span>Usual monthly income</span><b class="num">' + money(si.med, 'EGP', 0) + '</b></div>';
-    si.rows.slice(-6).reverse().forEach(function (t) { h += '<div class="kv"><span>' + dlong(t.time) + '</span><span class="num">' + fmt(t.egp, 0) + '</span></div>'; });
-    return h + '<div class="muted" style="font-size:12px;margin-top:6px">Deposits whose sender matches Settings → Income.</div></div>';
+    loadFx(false);
+    var si = salaryInfo(), cfg = si.cfg, cur = cfg.cur;
+    var h = '<div class="list mt" style="padding:14px 16px;border-left:3px solid var(--good)">';
+    h += '<div style="display:flex;justify-content:space-between;align-items:center"><div style="font-weight:600">💼 Salary' + (si.foreign ? ' · linked to ' + cur : ' · EGP') + '</div><button class="muted" style="font-size:12.5px" data-act="salaryEdit">Set up</button></div>';
+    if (!cfg.base) return h + '<div class="muted" style="font-size:13px;margin-top:8px">Tell Flosna your salary — in EGP or tied to a foreign currency — and your bonuses, and it shows what to expect each month.</div><button class="btn small mt" data-act="salaryEdit">Set up salary</button></div>';
+    if (si.foreign) {
+      h += '<div style="display:flex;gap:10px;margin:10px 0"><div class="stat" style="flex:1"><div class="l">' + cur + ' → EGP now</div><div class="v num">' + (si.latest ? fmt(si.latest.rate, 2) : '—') + '</div>' +
+        (si.ch != null ? '<div class="muted" style="font-size:12px;color:' + (si.ch >= 0 ? 'var(--good)' : 'var(--bad)') + '">' + (si.ch >= 0 ? '▲ ' : '▼ ') + Math.abs(si.ch).toFixed(1) + '% vs last month</div>' : '') + '</div>';
+    } else h += '<div style="display:flex;gap:10px;margin:10px 0">';
+    var nx = si.next;
+    h += '<div class="stat" style="flex:1"><div class="l">Next salary ≈ (' + (nx ? MON[nx.m] : '') + ')</div><div class="v num">' + (nx && nx.egp ? money(Math.round(nx.egp / 10) * 10, 'EGP', 0) : '—') + '</div><div class="muted" style="font-size:12px">' +
+      (nx ? (si.foreign ? fmt(nx.inCur, 0) + ' ' + cur + ' × ' + (nx.rate ? fmt(nx.rate, 2) : '—') : '') + (nx.bonus ? (si.foreign ? ' · ' : '') + 'includes bonus' : '') : '') + '</div></div></div>';
+    if (si.foreign) h += '<div class="muted" style="font-size:12.5px;line-height:1.5">Paid in EGP at the ' + (cfg.rateRule === 'prev' ? 'month-before-payday' : 'payday-month') + ' rate. ' + (si.ch == null ? '' : si.ch >= 0 ? 'The ' + cur + ' is stronger than last month, so the next salary should be higher.' : 'The ' + cur + ' is weaker than last month, so the next salary may be lower.') + (A && A.httpGet ? ' <button class="muted" style="font-size:12.5px;text-decoration:underline" data-act="fxRefresh">Refresh rates</button>' : '') + '</div>';
+    if (cfg.learned) h += '<div class="muted" style="font-size:12px;margin-top:4px">Usual amount learned from your deposits — tap “Set up” to enter it exactly.</div>';
+    h += '<div class="kv" style="margin-top:8px"><span>Next 12 months ≈</span><b class="num">' + money(Math.round(si.yearTotal / 100) * 100, 'EGP', 0) + '</b></div>';
+    h += '<table class="months" style="margin-top:6px"><tr><th>Month</th><th>Expected</th><th></th></tr>';
+    si.plan.forEach(function (p) {
+      h += '<tr><td>' + MON[p.m] + ' ' + String(p.y).slice(2) + '</td><td class="num">' + (p.egp ? fmt(Math.round(p.egp / 10) * 10, 0) : '—') + '</td><td>' + p.parts.slice(1).map(function (x) { return '<span class="pill good" style="font-size:10px;padding:1px 6px">' + (x.k === 'Half-month bonus' ? 'half-month' : 'performance') + '</span>'; }).join(' ') + '</td></tr>';
+    });
+    h += '</table>';
+    if (si.rows.length) {
+      h += '<div class="muted" style="font-size:12px;margin:10px 0 2px">Received</div><table class="months"><tr><th>Paid</th><th>EGP</th>' + (si.foreign ? '<th>Rate</th><th>≈ ' + cur + '</th>' : '') + '</tr>';
+      si.rows.slice().reverse().forEach(function (r) {
+        h += '<tr><td style="white-space:nowrap">' + dshort(r.t.time) + ' ' + String(new Date(r.t.time).getFullYear()).slice(2) + '</td><td class="num">' + fmt(r.t.egp, 0) + (r.bonus ? ' <span class="pill good" style="font-size:10px;padding:1px 6px">bonus</span>' : '') + '</td>' + (si.foreign ? '<td class="num">' + (r.rate ? fmt(r.rate, 2) : '—') + '</td><td class="num">' + (r.inCur ? fmt(r.inCur, 0) : '—') + '</td>' : '') + '</tr>';
+      });
+      h += '</table>';
+    }
+    return h + '</div>';
+  }
+  function salarySheet() {
+    var c = salCfg(), months = function (id, sel) {
+      return '<div class="chips" data-months="' + id + '" style="display:flex;flex-wrap:wrap;gap:6px">' + MON.map(function (m, i) { return '<button class="chip' + (sel.indexOf(i + 1) >= 0 ? ' on' : '') + '" data-act="toggleMonth" data-m="' + (i + 1) + '">' + m + '</button>'; }).join('') + '</div>';
+    };
+    var h = '<h2>Your salary</h2><div class="subt">Used only on your phone to show what to expect each month.</div>';
+    h += field('Salary currency', seg('scur', [['EGP', 'EGP only'], ['EUR', 'EUR'], ['USD', 'USD'], ['GBP', 'GBP'], ['SAR', 'SAR'], ['AED', 'AED']], c.cur));
+    h += field('Monthly salary (in that currency)', '<input id="sbase" type="number" inputmode="decimal" value="' + (state.salary && state.salary.base ? state.salary.base : '') + '" placeholder="leave empty to learn it from your deposits">');
+    h += '<div id="sfx" style="' + (c.cur === 'EGP' ? 'display:none' : '') + '">' + field('Which exchange rate is used?', seg('srate', [['prev', 'Month before payday'], ['same', 'Payday month']], c.rateRule)) + '</div>';
+    h += field('Payday (day of month)', '<input id="spay" type="number" min="1" max="31" value="' + c.payday + '">');
+    h += '<div class="list" style="padding:10px 14px;margin:10px 0"><label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" id="shon" style="width:auto" ' + (c.half.on ? 'checked' : '') + '> Half-month bonus (twice a year)</label>' +
+      field('Size (% of a month)', '<input id="shpct" type="number" value="' + (c.half.pct || 50) + '">') + '<div class="label" style="font-size:13px;margin-bottom:4px">Paid in</div>' + months('half', c.half.months) + '</div>';
+    h += '<div class="list" style="padding:10px 14px;margin:10px 0"><label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" id="spon" style="width:auto" ' + (c.perf.on ? 'checked' : '') + '> Performance bonus (twice a year)</label>' +
+      field('Amount is', seg('spk', [['pct', '% of a month'], ['fixed', 'Fixed amount']], c.perf.kind)) + field('Value', '<input id="spv" type="number" value="' + (c.perf.value || '') + '">') +
+      '<div class="label" style="font-size:13px;margin-bottom:4px">Paid in</div>' + months('perf', c.perf.months) + '</div>';
+    h += '<div class="btnrow mt"><button class="btn" data-act="salarySave">Save</button></div>';
+    openSheet(h);
   }
 
   // ---------- Fixed expenses & monthly budget ----------
@@ -609,7 +754,9 @@
   function budgetPanel() {
     var si = salaryInfo(), ex = expensesThisMonth();
     var income = si.med || (si.last ? si.last.egp : 0);
-    var fixed = ex.reduce(function (a, x) { return a + x.e.amount; }, 0);
+    var myGam = data.gameyas.filter(function (G) { return G.owner === 'me' && !G.done; });
+    var gamAmt = myGam.reduce(function (a, G) { return a + G.amount; }, 0);
+    var fixed = ex.reduce(function (a, x) { return a + x.e.amount; }, 0) + gamAmt;
     var subs = data.subs.filter(function (x) { return x.active && x.owner === 'me'; }).reduce(function (a, x) { return a + x.perMonth; }, 0);
     var today = new Date(), spend3 = 0;
     data.txs.forEach(function (t) { if (t.kind === 'purchase' && !t.isMove && !t.hidden && t.owner === 'me' && !t.isSub && t.time >= new Date(today.getFullYear(), today.getMonth() - 3, 1).getTime() && t.time < new Date(today.getFullYear(), today.getMonth(), 1).getTime()) spend3 += t.egp; });
@@ -619,6 +766,7 @@
     h += '<div style="margin-top:8px">' +
       '<div class="kv"><span>Income (usual)</span><b class="num" style="color:var(--good)">+' + fmt(income, 0) + '</b></div>' +
       ex.map(function (x) { return '<div class="kv"><span>' + esc(x.e.name) + (x.e.match ? ' <span class="pill ' + (x.left < 1 ? 'good' : 'warn') + '">' + (x.left < 1 ? 'paid' : fmt(x.paid, 0) + ' sent') + '</span>' : '') + '</span><b class="num">−' + fmt(x.e.amount, 0) + '</b></div>'; }).join('') +
+      (gamAmt ? '<div class="kv"><span>Your gam\'eya</span><b class="num">−' + fmt(gamAmt, 0) + '</b></div>' : '') +
       '<div class="kv"><span>Your subscriptions</span><b class="num">−' + fmt(subs, 0) + '</b></div>' +
       '<div class="kv"><span>Usual card spending (3-month average)</span><b class="num">−' + fmt(usual, 0) + '</b></div>' +
       '<div class="kv"><span><b>Left each month</b></span><b class="num" style="color:' + (left > 0 ? 'var(--good)' : 'var(--bad)') + '">' + (left >= 0 ? '' : '−') + fmt(Math.abs(left), 0) + '</b></div></div>';
@@ -734,6 +882,12 @@
         ms2.map(function (x) { return esc(x.app) + ' ' + fmt(x.amount) + ' ' + x.cur; }).join(' · ') + (soon.length ? '<br>Charging this week: ' + soon.map(function (x) { return esc(x.app) + ' (' + dshort(x.next) + ')'; }).join(', ') : '') + '<br>Cancel any you no longer use before the next charge.');
     }
 
+    // 7b. Gam'eya
+    data.gameyas.forEach(function (G) {
+      var who = G.owner === 'me' ? '' : ' (' + esc(personName(G.owner)) + ')';
+      if (G.behind) add('warn', '🤝', esc(G.name) + who + ': ' + money(G.behind, 'EGP', 0) + ' not marked paid', 'Tick the months you already paid, or pay before the ' + (G.g.dueDay || 1) + 'th.', { act: 'openGam', id: G.id });
+      if (G.nextTurn && G.nextTurn.time - now < 45 * DAYMS && G.nextTurn.time > now - 30 * DAYMS) add('good', '💰', esc(G.name) + who + ' payout ' + money(G.nextTurn.payout, 'EGP', 0) + ' in ' + MON[new Date(G.nextTurn.time).getMonth()], G.owner === 'me' ? 'Plan where it goes — paying a card in full saves interest.' : 'It goes to ' + esc(personName(G.owner)) + '.', { act: 'openGam', id: G.id });
+    });
     // 8. Shared people
     data.people.forEach(function (l) {
       var nm = esc(l.person.name);
@@ -804,7 +958,7 @@
       out.push(line);
     });
     data.people.forEach(function (l) { out.push(l.person.name + ' owes ' + fmt(l.balance)); });
-    out.push('Settings: ' + JSON.stringify({ cards: state.cards, people: state.people, moveRules: state.moveRules, incomeNames: state.incomeNames, customParsers: state.customParsers, overrides: Object.keys(state.overrides).length, manual: state.manual.length }));
+    out.push('Settings: ' + JSON.stringify({ cards: state.cards, people: state.people, gameyas: state.gameyas, salary: state.salary, moveRules: state.moveRules, incomeNames: state.incomeNames, customParsers: state.customParsers, overrides: Object.keys(state.overrides).length, manual: state.manual.length }));
     out.push('');
     out.push('== Messages (oldest first) ==');
     var base = sms;
@@ -999,7 +1153,9 @@
       case 'perm': if (A) A.requestPermission(); break;
       case 'card': cardSheet(el.dataset.key); break;
       case 'tx': txSheet(el.dataset.id); break;
-      case 'seg': el.parentNode.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b === el); }); break;
+      case 'seg': el.parentNode.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b === el); });
+        if (el.parentNode.dataset.seg === 'scur') { var fxb = sh.querySelector('#sfx'); if (fxb) fxb.style.display = el.dataset.v === 'EGP' ? 'none' : ''; }
+        break;
       case 'saveTx': saveTx(sh, el.dataset.id); break;
       case 'saveCard': {
         var k = el.dataset.key, cfg = state.cards[k] || {};
@@ -1018,8 +1174,8 @@
         if (tg || nt) state.contacts[el.dataset.key] = { tag: tg, note: nt }; else delete state.contacts[el.dataset.key];
         save(); closeSheet(); render(); toast('Saved'); break;
       }
-      case 'goShared': tab = 'shared'; sharedId = null; window.scrollTo(0, 0); render(); break;
-      case 'openPerson': sharedId = el.dataset.id; tab = 'shared'; window.scrollTo(0, 0); render(); break;
+      case 'goShared': tab = 'shared'; sharedId = null; gamId = null; window.scrollTo(0, 0); render(); break;
+      case 'openPerson': gamId = null; sharedId = el.dataset.id; tab = 'shared'; window.scrollTo(0, 0); render(); break;
       case 'closePerson': sharedId = null; render(); break;
       case 'personEdit': personEditSheet(el.dataset.id); break;
       case 'personSave': {
@@ -1075,6 +1231,38 @@
         // clear per-charge owner choices on this subscription so the new choice applies to every payment
         data.txs.forEach(function (t) { if (t.app && t.app.toUpperCase() === ap && state.overrides[t.id]) delete state.overrides[t.id].owner; });
         save(); closeSheet(true); render(); toast(tg ? 'Now ' + tg.name + '\'s' : 'Now yours'); break;
+      }
+      case 'salaryEdit': salarySheet(); break;
+      case 'openGam': gamId = el.dataset.id; tab = 'shared'; window.scrollTo(0, 0); render(); break;
+      case 'closeGam': gamId = null; render(); break;
+      case 'gamEdit': gamSheet(el.dataset.id); break;
+      case 'gamSave': {
+        var ga = parseFloat(sh.querySelector('#ga').value), gs = sh.querySelector('#gs').value;
+        if (!ga || !gs) { toast('Enter the installment and first month'); break; }
+        var gid = el.dataset.id || ('g' + Date.now().toString(36));
+        var oldG = state.gameyas.filter(function (x) { return x.id === gid; })[0] || {};
+        var rec = { id: gid, name: sh.querySelector('#gn').value.trim() || "Gam'eya", owner: segVal(sh, 'gown') || 'me', amount: ga, months: Math.max(1, parseInt(sh.querySelector('#gm').value, 10) || 10), start: gs, dueDay: +sh.querySelector('#gd').value || 1,
+          turns: sh.querySelector('#gt').value.split(/[,\s]+/).map(Number).filter(function (x) { return x > 0; }), payTo: sh.querySelector('#gp').value.trim(), ticks: oldG.ticks || {} };
+        state.gameyas = state.gameyas.filter(function (x) { return x.id !== gid; }).concat([rec]);
+        save(); closeSheet(); gamId = gid; tab = 'shared'; render(); toast('Saved'); break;
+      }
+      case 'gamDel': state.gameyas = state.gameyas.filter(function (x) { return x.id !== el.dataset.id; }); save(); closeSheet(); gamId = null; render(); break;
+      case 'gamTick': {
+        var gg = state.gameyas.filter(function (x) { return x.id === el.dataset.id; })[0]; if (!gg) break;
+        gg.ticks = gg.ticks || {}; var tk = gg.ticks[el.dataset.ym] = gg.ticks[el.dataset.ym] || {};
+        var cur = el.classList.contains('on'); tk[el.dataset.f] = !cur;
+        save(); render(); break;
+      }
+      case 'toggleMonth': el.classList.toggle('on'); break;
+      case 'fxRefresh': loadFx(true); toast('Loading rates…'); break;
+      case 'salarySave': {
+        var pickM = function (id) { return [].slice.call(sh.querySelectorAll('[data-months="' + id + '"] .on')).map(function (b) { return +b.dataset.m; }); };
+        var cur0 = (state.salary || {}).cur;
+        state.salary = { cur: segVal(sh, 'scur') || 'EGP', base: parseFloat(sh.querySelector('#sbase').value) || 0, rateRule: segVal(sh, 'srate') || 'prev', payday: +sh.querySelector('#spay').value || 25,
+          half: { on: sh.querySelector('#shon').checked, pct: parseFloat(sh.querySelector('#shpct').value) || 50, months: pickM('half') },
+          perf: { on: sh.querySelector('#spon').checked, kind: segVal(sh, 'spk') || 'pct', value: parseFloat(sh.querySelector('#spv').value) || 0, months: pickM('perf') } };
+        if (state.salary.cur !== cur0) state.fx = null;
+        save(); closeSheet(); loadFx(true); render(); toast('Saved'); break;
       }
       case 'addManual': manualSheet(el.dataset.kind, null, el.dataset.person); break;
       case 'manual': manualSheet(null, state.manual.filter(function (m) { return m.id === el.dataset.id; })[0]); break;
@@ -1178,7 +1366,7 @@
     var nb = e.target.closest('nav button');
     if (nb) { tab = nb.dataset.tab; window.scrollTo(0, 0); render(); return; }
     if (e.target.closest('#syncBtn')) { readSms(true); return; }
-    if (e.target.closest('#alyBtn')) { tab = 'shared'; sharedId = null; window.scrollTo(0, 0); render(); return; }
+    if (e.target.closest('#alyBtn')) { tab = 'shared'; sharedId = null; gamId = null; window.scrollTo(0, 0); render(); return; }
     if (e.target.closest('#gearBtn')) { tab = 'settings'; window.scrollTo(0, 0); render(); return; }
     onClick(e);
   });

@@ -229,6 +229,36 @@ public class MainActivity extends Activity {
         public boolean hasKey() { return prefs.getString("claudeKey", "").length() > 10; }
 
         /** Sends a Messages API request in the background; the answer comes back to window.onClaude(id, json). */
+        /** Simple GET for public data (exchange rates). Answer comes back to window.onHttp(id, {status, body}). */
+        @JavascriptInterface
+        public void httpGet(final String id, final String url) {
+            if (!url.startsWith("https://api.frankfurter.dev/")) return;
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    String out;
+                    HttpURLConnection c = null;
+                    try {
+                        c = (HttpURLConnection) new URL(url).openConnection();
+                        c.setConnectTimeout(15000);
+                        c.setReadTimeout(30000);
+                        int code = c.getResponseCode();
+                        InputStream is = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while (is != null && (n = is.read(buf)) > 0) bo.write(buf, 0, n);
+                        out = "{\"status\":" + code + ",\"body\":" + JSONObject.quote(bo.toString("UTF-8")) + "}";
+                    } catch (Exception e) {
+                        out = "{\"status\":0,\"body\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
+                    } finally {
+                        if (c != null) c.disconnect();
+                    }
+                    js("window.onHttp && window.onHttp(" + JSONObject.quote(id) + "," + out + ")");
+                }
+            }).start();
+        }
+
         @JavascriptInterface
         public void askClaude(final String id, final String body) {
             final String key = prefs.getString("claudeKey", "");

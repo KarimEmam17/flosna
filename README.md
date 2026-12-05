@@ -25,6 +25,8 @@ It was built for households where a partner, a parent, a sibling or a friend use
   - money you lent them.
   - their balance, a "no payment for 35 days" warning, and their subscriptions.
 - **Spending.** Your spending is grouped by app or shop. Subscriptions are detected automatically (monthly and yearly). You can filter by Me, Shared or Everyone.
+- **Salary.** Your salary can be in EGP only or linked to a foreign currency (EUR, USD, GBP, SAR or AED) and paid in EGP at the rate of the month before payday or of payday month. You can add a half-month bonus and a performance bonus (each paid in the months you choose), and Flosna shows the expected next salary, the next 12 months, and how the exchange rate is moving.
+- **Gam'eya (جمعية).** Track a rotating savings group that is yours or one you run for a partner. Set the monthly installment, number of months, start month and payout turn(s) (two half turns work too). Flosna marks months paid automatically from your transfers to the organizer, shows what's behind and the next payout, and adds a partner's installments to what they owe you.
 - **Money moves.** Cash-outs through Fawry and similar services (used to move credit to another card) are tracked separately from spending, along with their fees.
 - **Advisor.** It gives on-device tips (card usage, upcoming bills, subscriptions, a monthly budget) and can **Ask Claude**, using your own Anthropic API key.
 - **People.** This is a small CRM of everyone you send money to or receive money from.
@@ -70,7 +72,7 @@ Install it by copying the APK to the phone and opening it. Allow "install unknow
 ## Project layout
 
 ```
-AndroidManifest.xml        app id app.flosna, READ_SMS + INTERNET (Ask Claude only)
+AndroidManifest.xml        app id app.flosna, READ_SMS + INTERNET (Ask Claude and exchange rates only)
 src/app/flosna/            MainActivity.java: WebView + JS bridge (SMS, storage, share, Claude API)
 assets/logic.js            SMS parsers + all calculations (pure JS, testable in Node)
 assets/app.js              UI
