@@ -313,6 +313,7 @@
       manual: [],           // {id, person, kind:'payment'|'charge'|'lent', amount, date, note}
       pasted: [],           // {body, date}
       gameyas: [],
+      loans: [],            // bank loans: {id, name, type, price, down, principal, rate, rateType:'reducing'|'flat', years, feePct, insPct, start, dueDay}
       plans: [],            // installment plans on your card: {id, owner:'me'|personId, name, amount, months, start:'yyyy-mm', dueDay}
       fxFee: {},            // foreign-purchase fee % per bank, e.g. {BM: 10}
       people: [],           // shared people: {id, name, names:[], rules:[], cards:[cardKey], apps:[app], from:'yyyy-mm-dd', opening, payLag}
