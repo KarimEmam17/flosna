@@ -43,3 +43,7 @@ Choose the cheaper Haiku model in *Advisor → Ask Claude* if you want to spend 
 ## 6. Make it yours
 
 *Settings*: salary (EGP or linked to a foreign currency, bonuses, annual increase), money-move apps (Fawry, Vodafone Cash and other wallets) and the money trail, payment reminders, exchange rates, message formats for other banks, and 109 styles in 11 groups. Styles marked *Layout* also change the home screen, for example the BI & Analytics dashboards. *Settings → How to use Flosna* shows these steps again.
+
+## Paying something off
+
+Paying a club, a school or a person back by bank transfer? Open their name in **People** and tap **I'm paying this off — track what is left**. Choose *What is left now* and type the amount. Your transfers to that name count by themselves, and it appears under **Spending → Loans & installments** every month with what is left and the month it ends. When it reaches zero it is marked finished. Tap it to leave out a transfer, mark the rest paid, or delete it.
