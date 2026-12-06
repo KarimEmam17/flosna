@@ -279,9 +279,9 @@
     if (!data.people.length) h += '<div class="empty">Nobody yet. Tap “+ Add person”.</div>';
     data.people.forEach(function (l) {
       var p = l.person;
-      h += '<button class="item" data-act="openPerson" data-id="' + p.id + '"><div class="appicon" style="border-radius:50%;background:' + appGrad(p.name) + '">' + esc(initials(p.name)) + '</div>' +
+      h += rowDel('<button class="item" data-act="openPerson" data-id="' + p.id + '"><div class="appicon" style="border-radius:50%;background:' + appGrad(p.name) + '">' + esc(initials(p.name)) + '</div>' +
         '<div class="mid"><div class="t">' + esc(p.name) + '</div><div class="s"><span>' + l.charges.length + ' charges · ' + l.payments.length + ' payments' + ((p.cards || []).length ? ' · ' + p.cards.length + ' card' + (p.cards.length > 1 ? 's' : '') : '') + ((p.apps || []).length ? ' · ' + p.apps.length + ' sub' + (p.apps.length > 1 ? 's' : '') : '') + '</span>' + (l.review ? '<span class="pill warn">' + l.review + ' to label</span>' : '') + '</div></div>' +
-        '<div class="amt num ' + (l.balance < 0 ? 'plus' : '') + '">' + fmt(Math.abs(l.balance)) + '<small>' + (l.balance >= 0 ? 'owes you' : 'you owe') + '</small></div></button>';
+        '<div class="amt num ' + (l.balance < 0 ? 'plus' : '') + '">' + fmt(Math.abs(l.balance)) + '<small>' + (l.balance >= 0 ? 'owes you' : 'you owe') + '</small></div></button>', 'person', p.id);
     });
     h += '</div>' + gamSection(data.gameyas);
     return h;
@@ -605,7 +605,7 @@
   function gamOwnerName(G) { return G.owner === 'me' ? 'You' : personName(G.owner); }
   function gamRow(G) {
     var nx = G.nextTurn, sub = G.done ? 'finished' : (G.behind && (G.owner === 'me' || G.g.payTo) ? '<span class="pill warn">' + fmt(G.behind, 0) + ' behind</span>' : G.owner === 'me' || G.g.payTo ? 'up to date' : 'month ' + Math.min(G.months, G.sched.filter(function (x) { return x.past; }).length) + ' of ' + G.months) + (nx ? ' · payout ' + MON[new Date(nx.time).getMonth()] + ' ' + new Date(nx.time).getFullYear() : '');
-    return '<button class="item" data-act="openGam" data-id="' + G.id + '"><div class="appicon" style="border-radius:14px;background:' + appGrad(G.name) + '">🤝</div><div class="mid"><div class="t">' + esc(G.name) + ' <span class="pill' + (G.owner === 'me' ? '' : ' aly') + '">' + esc(gamOwnerName(G)) + '</span></div><div class="s"><span>' + fmt(G.amount, 0) + ' / month · ' + G.months + ' months · ' + sub + '</span></div></div><div class="amt num">' + fmt(G.payout, 0) + '<small>payout</small></div></button>';
+    return rowDel('<button class="item" data-act="openGam" data-id="' + G.id + '"><div class="appicon" style="border-radius:14px;background:' + appGrad(G.name) + '">🤝</div><div class="mid"><div class="t">' + esc(G.name) + ' <span class="pill' + (G.owner === 'me' ? '' : ' aly') + '">' + esc(gamOwnerName(G)) + '</span></div><div class="s"><span>' + fmt(G.amount, 0) + ' / month · ' + G.months + ' months · ' + sub + '</span></div></div><div class="amt num">' + fmt(G.payout, 0) + '<small>payout</small></div></button>', 'gam', G.id);
   }
   function gamSection(list, title) {
     var h = '<div class="section-title">' + (title || "Gam'eya") + ' <button data-act="gamEdit">+ New gam\'eya</button></div><div class="list">';
@@ -762,7 +762,7 @@
       data.plans.forEach(function (P) { if (P.owner === 'me' && !P.finished) { var e = P.sched[P.sched.length - 1]; com.push({ act: 'planEdit', id: P.id, name: P.name, icon: '÷', amt: P.amount, sub: P.done + ' of ' + P.months + ' paid', end: new Date(e.time), next: P.next ? new Date(P.next.time) : null }); } });
       {
         h += '<div class="section-title">Loans &amp; installments <span class="muted num" style="text-transform:none;letter-spacing:0">' + money(com.reduce(function (a, x) { return a + x.amt; }, 0), 'EGP', 0) + ' / month</span><button data-act="poNew" data-key="">+ Add</button></div>' + (com.length ? '<div class="list">' +
-          com.map(function (x) { return '<button class="item" data-act="' + x.act + '" data-id="' + x.id + '"><div class="appicon" style="background:' + appGrad(x.name) + '">' + x.icon + '</div><div class="mid"><div class="t">' + esc(x.name) + ' <span class="pill">monthly</span></div><div class="s"><span>' + x.sub + (x.end ? ' · until ' + MON[x.end.getMonth()] + ' ' + x.end.getFullYear() : '') + (x.next ? ' · next ' + dshort(x.next.getTime()) : '') + '</span></div></div><div class="amt num">' + fmt(x.amt, 0) + '<small>/ month</small></div></button>'; }).join('') + '</div>' : '<div class="list"><div class="empty">Paying something off by transfer — a club, school, a person? Tap + Add (or open them in People) and Flosna counts what is left each month.</div></div>');
+          com.map(function (x) { return rowDel('<button class="item" data-act="' + x.act + '" data-id="' + x.id + '"><div class="appicon" style="background:' + appGrad(x.name) + '">' + x.icon + '</div><div class="mid"><div class="t">' + esc(x.name) + ' <span class="pill">monthly</span></div><div class="s"><span>' + x.sub + (x.end ? ' · until ' + MON[x.end.getMonth()] + ' ' + x.end.getFullYear() : '') + (x.next ? ' · next ' + dshort(x.next.getTime()) : '') + '</span></div></div><div class="amt num">' + fmt(x.amt, 0) + '<small>/ month</small></div></button>', x.act === 'planEdit' ? 'plan' : 'loan', x.id); }).join('') + '</div>' : '<div class="list"><div class="empty">Paying something off by transfer — a club, school, a person? Tap + Add (or open them in People) and Flosna counts what is left each month.</div></div>');
       }
     }
 
@@ -1330,6 +1330,7 @@
     openSheet(h);
   }
   var loanQ = '';
+  function rowDel(html, kind, id) { return '<div class="rowwrap">' + html + '<button class="rowdel" data-act="quickDel" data-kind="' + kind + '" data-id="' + id + '" aria-label="Delete">✕</button></div>'; }
   function confirmTap(el, msg) { if (el.dataset.armed) return true; el.dataset.armed = '1'; var old = el.textContent; el.textContent = msg; setTimeout(function () { if (el.isConnected) { delete el.dataset.armed; el.textContent = old; } }, 3000); return false; }
   function loansPanel() {
     var loans = state.loans || [];
@@ -1338,8 +1339,8 @@
     var tot = 0;
     loans.forEach(function (L) {
       var c = loanCalc(L); if (!c.done) tot += c.monthlyAll;
-      h += '<button class="kv" data-act="loanEdit" data-id="' + L.id + '" style="width:100%;text-align:left;align-items:flex-start;padding:10px 0"><span>' + esc((L.mode === 'payoff' ? '🧾' : (LOAN_TYPES.filter(function (t) { return t[0] === L.type; })[0] || ['', '🏦'])[1].split(' ')[0]) + ' ' + (L.name || 'Loan')) +
-        '<br><span class="muted" style="font-size:12px">' + (c.done ? 'paid off' : c.paidN + ' of ' + c.n + ' paid · ' + fmt(c.balance, 0) + ' left' + (c.next ? ' · next ' + dshort(c.next.getTime()) : '')) + '</span></span><b class="num">' + fmt(c.monthlyAll, 0) + '<br><span class="muted" style="font-size:11px;font-weight:400">/ month</span></b></button>';
+      h += rowDel('<button class="kv" data-act="loanEdit" data-id="' + L.id + '" style="width:100%;text-align:left;align-items:flex-start;padding:10px 0"><span>' + esc((L.mode === 'payoff' ? '🧾' : (LOAN_TYPES.filter(function (t) { return t[0] === L.type; })[0] || ['', '🏦'])[1].split(' ')[0]) + ' ' + (L.name || 'Loan')) +
+        '<br><span class="muted" style="font-size:12px">' + (c.done ? (L.mode === 'payoff' ? 'finished' : 'paid off') : c.paidN + ' of ' + c.n + ' paid · ' + fmt(c.balance, 0) + ' left' + (c.next ? ' · next ' + dshort(c.next.getTime()) : '')) + '</span></span><b class="num">' + fmt(c.monthlyAll, 0) + '<br><span class="muted" style="font-size:11px;font-weight:400">/ month</span></b></button>', 'loan', L.id);
     });
     h += '<button class="muted" style="font-size:12.5px;margin:6px 0" data-act="poNew" data-key="">+ Track something you are paying off by transfer</button>';
     return h + '<div class="kv" style="border-top:1px solid var(--line);margin-top:4px;padding-top:8px"><span>All loans each month</span><b class="num">' + money(tot, 'EGP', 0) + '</b></div></div>';
@@ -1994,6 +1995,15 @@
       case 'mManualDel': state.manual = state.manual.filter(function (m) { return m.id !== el.dataset.mid; }); save(); data = CT.compute(state, sms); render(); monthSheet(el.dataset.id, +el.dataset.k); return;
       case 'setBalance': balanceSheet(el.dataset.id); break;
       case 'reviewAsk': reviewAsk(el.dataset.id); break;
+      case 'quickDel': {
+        if (!confirmTap(el, 'Delete?')) break;
+        var qk = el.dataset.kind, qi = el.dataset.id, qn = '';
+        if (qk === 'person') { qn = ((state.people || []).filter(function (x) { return x.id === qi; })[0] || {}).name; state.people = state.people.filter(function (x) { return x.id !== qi; }); if (sharedId === qi) sharedId = null; }
+        else if (qk === 'gam') { qn = ((state.gameyas || []).filter(function (x) { return x.id === qi; })[0] || {}).name; state.gameyas = state.gameyas.filter(function (x) { return x.id !== qi; }); }
+        else if (qk === 'plan') { qn = ((state.plans || []).filter(function (x) { return x.id === qi; })[0] || {}).name; state.plans = state.plans.filter(function (x) { return x.id !== qi; }); }
+        else { qn = ((state.loans || []).filter(function (x) { return x.id === qi; })[0] || {}).name; state.loans = (state.loans || []).filter(function (x) { return x.id !== qi; }); }
+        save(); render(); toast((qn || 'It') + ' deleted'); break;
+      }
       case 'loanEdit': { var le = (state.loans || []).filter(function (x) { return x.id === el.dataset.id; })[0]; if (le && le.mode === 'payoff') payoffSheet(le.id); else loanSheet(el.dataset.id); break; }
       case 'poNew': closeSheet(true); payoffSheet(null, el.dataset.key); break;
       case 'poTog': { var so = sheetOpen.payoff, tx = el.dataset.tx; so.L.skip = so.L.skip || []; var ix = so.L.skip.indexOf(tx); if (ix >= 0) so.L.skip.splice(ix, 1); else so.L.skip.push(tx);
