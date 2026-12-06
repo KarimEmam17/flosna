@@ -943,6 +943,7 @@
   }
   window.onClaude = function (id, res) {
     if (String(id).indexOf('rv') === 0) { reviewResult(res); return; }
+    if (String(id).indexOf('px') === 0) { parserAIResult(res); return; }
     chatBusy = false;
     var text = '', err = false;
     try {
@@ -1824,9 +1825,34 @@
     h += field('Type', seg('pkind', [['purchase', 'Card purchase'], ['card_payment', 'Card payment'], ['acct_in', 'Money in'], ['acct_out', 'Money out']], c.kind));
     h += field('Pattern', '<textarea id="pregex" rows="4" style="font-family:monospace;font-size:12.5px" placeholder="card (?<last4>\\d{4}) .*?(?<cur>EGP|USD) (?<amount>[\\d,.]+) at (?<merchant>.+?) on">' + esc(c.regex) + '</textarea>');
     h += field('Paste one real message to test', '<textarea id="psample" rows="3"></textarea>');
+    h += '<button class="btn ghost small" data-act="parserAI" style="width:100%;margin:4px 0 8px">✨ Write the pattern with Claude</button><div class="muted" style="font-size:12px;margin-bottom:8px">Paste a message above first. Claude gets only that one message, with every digit changed to 0 (amounts, card and account numbers). It uses your API key. Flosna then tests the pattern on your real message before you save.</div>';
     h += '<div class="raw" id="ptout" style="min-height:20px"></div>';
     h += '<div class="btnrow mt"><button class="btn ghost" data-act="parserTest">Test</button><button class="btn" data-act="parserSave" data-i="' + (i != null ? i : '') + '">Save</button>' + (i != null && i !== '' ? '<button class="btn danger" data-act="parserDel" data-i="' + i + '">Delete</button>' : '') + '</div>';
     openSheet(h);
+  }
+  var PARSER_SYS = 'You write JavaScript regular expressions that read one kind of bank SMS. Every digit in the example was replaced with 0, so use \\d / [\\d,.]+ for numbers, never literal digits. ' +
+    'Use named groups: amount (required), and when present cur (currency like EGP/USD or جم), last4 (last 4 digits of card or account), merchant (shop) or party (person/sender), available (available limit or balance), date (DD/MM/YY or DD/MM/YYYY). ' +
+    'Match the fixed words literally, escape . ( ) * + ? [ ] | \\ and use .+? for text that changes. The regex is used with the i flag on the message with spaces collapsed to single spaces. ' +
+    'Reply with JSON only: {"regex":"...","kind":"purchase|card_payment|acct_in|acct_out","name":"short name like CIB purchase","bank":"short bank name or empty"}. kind: purchase = card used to pay; card_payment = money paid into a credit card or a refund; acct_in = money into an account; acct_out = money out of an account.';
+  var parserAsk = null;
+  function parserAIResult(res) {
+    var sh = sheetOpen && sheetOpen.sh, ask = parserAsk; parserAsk = null;
+    if (!sh || !ask) return;
+    var out = sh.querySelector('#ptout'), btn = sh.querySelector('[data-act=parserAI]'); if (btn) { btn.disabled = false; btn.textContent = '✨ Write the pattern with Claude'; }
+    try {
+      var j = JSON.parse(res.body);
+      if (res.status !== 200) throw new Error((j.error && j.error.message) || ('Error ' + res.status));
+      var txt = (j.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join('');
+      var m = txt.match(/\{[\s\S]*\}/), r = JSON.parse(m ? m[0] : txt);
+      if (!r.regex) throw new Error('No pattern in the answer');
+      sh.querySelector('#pregex').value = r.regex;
+      if (!sh.querySelector('#pname').value && r.name) sh.querySelector('#pname').value = r.name;
+      if (!sh.querySelector('#pbank').value && r.bank) sh.querySelector('#pbank').value = r.bank;
+      if (r.kind) sh.querySelectorAll('[data-seg=pkind] button, [data-name=pkind] button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === r.kind || b.dataset.f === r.kind); });
+      var cp = readParser(sh), got = null; try { got = CT.parseCustom({ customParsers: [cp] }, ask.sample); } catch (e) {}
+      out.textContent = got ? '✓ Works on your message: ' + JSON.stringify({ kind: got.kind, amount: got.amount, cur: got.cur, last4: got.last4, merchant: got.merchant || got.party, available: got.available }) + ' — check it, then Save.'
+        : '✗ Claude\'s pattern does not match your real message. Tap the button again, or edit the pattern.';
+    } catch (e) { out.textContent = '⚠ ' + e.message; }
   }
   function readParser(sh) {
     return { name: sh.querySelector('#pname').value.trim(), bank: sh.querySelector('#pbank').value.trim().toUpperCase() || 'BANK', kind: segVal(sh, 'pkind'), regex: sh.querySelector('#pregex').value.trim() };
@@ -2171,6 +2197,17 @@
       }
       case 'delManual': state.manual = state.manual.filter(function (x) { return x.id !== el.dataset.id; }); save(); closeSheet(); render(); break;
       case 'parserEdit': parserSheet(el.dataset.i); break;
+      case 'parserAI': {
+        if (!A || !A.askClaude) { toast('Works in the phone app'); break; }
+        if (!A.hasKey()) { toast('Add your Claude API key in Settings first'); break; }
+        var smp = sh.querySelector('#psample').value.replace(/\s+/g, ' ').trim();
+        if (!smp) { toast('Paste one message first'); break; }
+        var masked = smp.replace(/\d/g, '0');
+        parserAsk = { sample: smp }; el.disabled = true; el.textContent = 'Claude is writing it…';
+        sh.querySelector('#ptout').textContent = 'Sent to Claude: ' + masked;
+        A.askClaude('px' + Date.now(), JSON.stringify({ model: state.claudeModel || MODELS[0][0], max_tokens: 800, system: PARSER_SYS, messages: [{ role: 'user', content: 'Kind I think it is: ' + segVal(sh, 'pkind') + '\nMessage: ' + masked }] }));
+        break;
+      }
       case 'parserTest': {
         var cp = readParser(sh), out = sh.querySelector('#ptout');
         try { var r = CT.parseCustom({ customParsers: [cp] }, sh.querySelector('#psample').value.replace(/\s+/g, ' ').trim()); out.textContent = r ? JSON.stringify({ kind: r.kind, amount: r.amount, cur: r.cur, last4: r.last4, merchant: r.merchant || r.party, available: r.available }) : 'No match — check the pattern and the sender.'; }

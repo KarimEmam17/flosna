@@ -5,6 +5,7 @@
    - Name, the bank's short name, and the type: card purchase, card payment, money in, money out.
    - A **pattern** (regular expression) with named groups: `amount` (required) and any of `cur`, `last4`, `merchant`, `party`, `available`, `date` (DD/MM/YY).
    - Paste one real message, tap **Test**, then **Save**. The card appears with all its old messages.
+   - **Easier:** paste the message and tap **✨ Write the pattern with Claude**. It needs your API key (Settings). Claude gets only that message with every digit changed to 0; Flosna fills in the pattern, name and type and tests it on your real message. Check the result, then **Save**.
 
    Example — message: `Card 1234 used for EGP 250.00 at CARREFOUR. Available EGP 9,750.00`
    ```

@@ -13,6 +13,7 @@
 | Exchange rates (live rates, and your salary currency) | currency codes only, e.g. `USD`, `EUR` — nothing about you | `api.frankfurter.dev` |
 | Review a shared person's balance with Claude (optional, you tap it) | that person's counted items and your other transfers since the tracking date: dates, amounts, names, shops. **No SMS text, card or account numbers.** | `api.anthropic.com`, using **your** API key |
 | Ask Claude (optional) | a summary: card totals, bills, subscriptions, monthly totals, shared people's balances, and your question. **Never the raw SMS, card numbers or account numbers.** | `api.anthropic.com`, using **your** API key |
+| Write a message pattern with Claude (optional, you tap it) | the one message you pasted, with **every digit changed to 0** (so no amounts, card or account numbers), and the type you picked | `api.anthropic.com`, using **your** API key |
 
 Your Anthropic API key is stored only in the app's private storage. It is never included in exports or backups.
 
