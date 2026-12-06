@@ -33,6 +33,8 @@ import java.util.regex.Pattern;
 public class MainActivity extends Activity {
     private static final int REQ_SMS = 7;
     private static final int REQ_PICK = 8;
+    private static final int REQ_SAVE = 9;
+    private String pendingSave;
     private ValueCallback<Uri[]> pickCallback;
     private WebView web;
     private SharedPreferences prefs;
@@ -70,8 +72,11 @@ public class MainActivity extends Activity {
                 pickCallback = callback;
                 Intent i = new Intent(Intent.ACTION_GET_CONTENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("image/*");
-                try { startActivityForResult(Intent.createChooser(i, "Choose a picture"), REQ_PICK); }
+                String type = "*/*";
+                String[] acc = params.getAcceptTypes();
+                if (acc != null) for (String a : acc) if (a != null && a.startsWith("image")) { type = "image/*"; break; }
+                i.setType(type);
+                try { startActivityForResult(Intent.createChooser(i, type.startsWith("image") ? "Choose a picture" : "Choose a file"), REQ_PICK); }
                 catch (Exception e) { pickCallback = null; return false; }
                 return true;
             }
@@ -107,6 +112,18 @@ public class MainActivity extends Activity {
             pickCallback.onReceiveValue(res);
             pickCallback = null;
         }
+        if (requestCode == REQ_SAVE) {
+            String text = pendingSave; pendingSave = null;
+            Uri uri = data != null ? data.getData() : null;
+            if (resultCode != RESULT_OK || uri == null || text == null) { js("window.onFileSaved && window.onFileSaved(false,'')"); return; }
+            try {
+                OutputStream o = getContentResolver().openOutputStream(uri, "wt");
+                try { o.write(text.getBytes("UTF-8")); } finally { o.close(); }
+                js("window.onFileSaved && window.onFileSaved(true,'')");
+            } catch (Exception e) {
+                js("window.onFileSaved && window.onFileSaved(false," + JSONObject.quote(String.valueOf(e.getMessage())) + ")");
+            }
+        }
     }
 
     @Override
@@ -134,6 +151,23 @@ public class MainActivity extends Activity {
     }
 
     class Bridge {
+        /** Asks the user where to save a file (Downloads, Drive…) and writes the text there. Result: window.onFileSaved(ok, info). */
+        @JavascriptInterface
+        public void saveFile(final String name, final String mime, final String text) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    pendingSave = text;
+                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType(mime == null || mime.isEmpty() ? "application/json" : mime);
+                    i.putExtra(Intent.EXTRA_TITLE, name);
+                    try { startActivityForResult(i, REQ_SAVE); }
+                    catch (Exception e) { pendingSave = null; js("window.onFileSaved && window.onFileSaved(false," + JSONObject.quote(String.valueOf(e.getMessage())) + ")"); }
+                }
+            });
+        }
+
         @JavascriptInterface
         public boolean hasPermission() { return hasSms(); }
 

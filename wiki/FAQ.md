@@ -15,3 +15,11 @@
 **Does the app update itself?** No. Install the new APK over the old one; your data stays.
 
 **How do I delete something?** Tap ✕ on its row, then *Delete?* within 3 seconds.
+
+**I'm changing phones.** *Settings → Backup → Save backup file*, keep the file on Google Drive (or send it to yourself), then on the new phone *Restore from file*. Android re-reads your SMS by itself.
+
+**I deleted something by mistake.** Tap **Undo** in the bar that appears for a few seconds.
+
+**A charge shows twice.** Activity shows *may be counted twice*; tap it and hide the copy.
+
+**Someone paid half of a purchase.** Open the charge → *Split*. See [[Shared People]].

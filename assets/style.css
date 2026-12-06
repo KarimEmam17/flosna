@@ -389,3 +389,7 @@ header{position:sticky !important;top:0;z-index:15 !important}
 .rowwrap>.item,.rowwrap>.kv{padding-right:44px !important}
 .rowdel{position:absolute;right:6px;top:50%;transform:translateY(-50%);min-width:30px;height:30px;padding:0 8px;border-radius:15px;font-size:13px;font-weight:700;color:var(--muted);background:var(--panel);border:1px solid var(--line);z-index:2}
 .rowdel[data-armed]{color:#fff;background:var(--bad);border-color:var(--bad)}
+
+.toast.undo{display:flex;gap:14px;align-items:center;z-index:40;bottom:96px;pointer-events:none}
+.toast.undo.show{pointer-events:auto}
+.toast.undo button{color:inherit;font-weight:700;text-decoration:underline;padding:4px 6px}

@@ -58,6 +58,7 @@ final class Bridge: NSObject, ObservableObject, WKScriptMessageHandler, WKUIDele
         copy: function (t) { post('copy', { t: t }); },
         paste: function () { return call('paste'); },
         share: function (t) { post('share', { t: t }); },
+        clearMessages: function () { post('clearMessages'); },
         exportText: function (n, t) { return call('exportText', JSON.stringify({ n: n, t: t })) || 'ERROR'; }
       };
     })();
@@ -105,6 +106,7 @@ final class Bridge: NSObject, ObservableObject, WKScriptMessageHandler, WKUIDele
         case "testNotify": Notifier.test(title: s("t"), text: s("x"))
         case "copy": UIPasteboard.general.string = s("t")
         case "share": present([s("t")])
+        case "clearMessages": Store.clearMessages()
         case "openShortcuts": if let url = URL(string: "shortcuts://") { UIApplication.shared.open(url) }
         case "setBars":
             if let c = UIColor(hex: s("c")) { barColor = c }

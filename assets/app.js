@@ -18,7 +18,8 @@
       if (hadCards) setTimeout(function () { toast('Cards are yours again — tick the apps that are theirs in Edit'); }, 1200);
     }
   }
-  function save() {
+  function save(bg) {
+    if (undoSnap && !bg) hideUndo();   // background saves (rates, re-reading SMS) keep the Undo bar
     var raw = JSON.stringify(state);
     try { if (A) A.save(raw); else localStorage.setItem('flosna_state', raw); } catch (e) {}
   }
@@ -31,12 +32,24 @@
     var d = dec != null ? dec : (Math.abs(n) % 1 > 0.004 ? 2 : 0);
     return Number(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
   }
+  function myPart(t) { return t.split ? t.split.mine : t.egp; }
   function money(n, cur, dec) { return (cur || 'EGP') + ' ' + fmt(n, dec); }
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   function dshort(t) { var d = new Date(t); return d.getDate() + ' ' + MON[d.getMonth()]; }
   function dlong(t) { var d = new Date(t); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); }
   function ymd(t) { var d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function hm(t) { var d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+  // undo: one step back after a delete (cleared by any later change)
+  var undoSnap = null, undoT = 0;
+  function hideUndo() { undoSnap = null; clearTimeout(undoT); var u = $('#undo'); if (u) u.classList.remove('show'); }
+  function withUndo(msg, change) {
+    var snap = JSON.stringify(state);
+    change(); save();
+    undoSnap = snap; $('#toast').classList.remove('show');
+    var u = $('#undo'); if (!u) return;
+    u.querySelector('span').textContent = msg; u.classList.add('show');
+    clearTimeout(undoT); undoT = setTimeout(hideUndo, 8000);
+  }
   function toast(msg) { var t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.remove('show'); }, 2200); }
   // ---------- original app icons (initials + type symbol; not the apps' real logos) ----------
   var PAL = [['#3D8BFF', '#1B3FA8'], ['#8E5CFF', '#3B1F9E'], ['#00C2B8', '#06646B'], ['#FF7A45', '#B0300F'], ['#FF4D6D', '#8A1236'],
@@ -110,7 +123,7 @@
             var r = JSON.parse(A.getSms());
             if (r && r.error) toast('Could not read SMS: ' + r.error); else sms = r || [];
           } catch (e) { toast('Could not read SMS'); }
-          state.lastSync = Date.now(); save();
+          state.lastSync = Date.now(); save(true);
         }
       } else if (window.SAMPLES) { sms = window.SAMPLES; state.lastSync = Date.now(); }
       btn.classList.remove('spin');
@@ -436,7 +449,7 @@
     };
     var bx = function (act, id, label, extra) { return '<button class="chip" style="padding:4px 10px;font-size:12px" data-act="' + act + '" data-tx="' + id + '" data-id="' + pid + '" data-k="' + k + '"' + (extra || '') + '>' + label + '</button>'; };
     var owed = 0, paid = 0, ho = '', hp = '';
-    l.charges.filter(function (t) { return inM(t.time); }).forEach(function (t) { owed += t.egp; ho += row(esc(txTitle(t)), dshort(t.time) + ' · ' + esc(t.bank) + ' •' + esc(t.last4) + ' · ' + (t.autoOwner ? 'tracked app' : 'picked by you'), fmt(t.egp, 0), bx('mRemove', t.id, '✕'), t.raw); });
+    l.charges.filter(function (t) { return inM(t.time); }).forEach(function (t) { owed += t.egp; ho += row(esc(txTitle(t)), dshort(t.time) + ' · ' + esc(t.bank) + ' •' + esc(t.last4) + ' · ' + (t.isSplitPart ? 'split · your part ' + fmt(t.split.mine, 0) : t.autoOwner ? 'tracked app' : 'picked by you'), fmt(t.egp, 0), bx('mRemove', t.id, '✕'), t.raw); });
     l.sent.filter(function (t) { return inM(t.time) && t.purpose === 'lent'; }).forEach(function (t) { owed += t.egp; ho += row('Money you lent', dshort(t.time) + ' · to ' + esc(t.party || ''), fmt(t.egp, 0), bx('mRemove', t.id, '✕'), t.raw); });
     (l.plans || []).forEach(function (P) { P.sched.forEach(function (x) { if (inM(x.time) && x.past) { owed += P.amount; ho += row(esc(P.name) + ' installment', x.i + ' of ' + P.months + ' · installment plan', fmt(P.amount, 0), '<button class="chip" style="padding:4px 10px;font-size:12px" data-act="planEdit" data-id="' + P.id + '">Edit</button>'); } }); });
     (l.gam || []).forEach(function (G) { G.sched.forEach(function (x) { if (inM(x.time) && x.past && x.covered) ho += row(esc(G.name) + ' — their payout month', 'no installment: it comes out of the payout (' + fmt(x.payout, 0) + ' − ' + fmt(G.amount, 0) + ' = ' + fmt(x.handed, 0) + ')', '0', ''); if (inM(x.time) && x.past && !x.covered) { owed += G.amount; ho += row(esc(G.name) + ' installment', 'month ' + x.i + ' of ' + G.months, fmt(G.amount, 0), '<button class="chip" style="padding:4px 10px;font-size:12px" data-act="openGam" data-id="' + G.id + '">Open</button>'); } if (inM(x.time) && x.netted) { paid += x.netted; hp += row('Kept from their gam\'eya payout', 'counts as this month\'s installment', fmt(x.netted, 0), '', '', 'plus'); } }); });
@@ -492,7 +505,7 @@
     var l = data.peopleMap[pid], p = l.person, from = CT.parseYmd(p.from) || 0, refs = {}, n = 0, items = [];
     var ref = function (t) { var r = 'i' + (++n); refs[r] = t.id; return r; };
     var counted = {};
-    l.charges.forEach(function (t) { counted[t.id] = 1; items.push({ ref: ref(t), date: ymd(t.time), type: 'charge_counted', amount: Math.round(t.egp), shop: t.app || t.merchant, why: t.autoOwner ? 'tracked app' : 'picked' }); });
+    l.charges.forEach(function (t) { counted[t.id] = 1; items.push({ ref: ref(t), date: ymd(t.time), type: 'charge_counted', amount: Math.round(t.egp), shop: t.app || t.merchant, why: t.isSplitPart ? 'split' : t.autoOwner ? 'tracked app' : 'picked' }); });
     l.payments.forEach(function (t) { counted[t.id] = 1; items.push({ ref: ref(t), date: ymd(t.time), type: (t.purpose === 'paid' || t.purpose === 'card') ? 'payment_counted' : 'payment_not_counted', amount: Math.round(t.egp), from: t.party }); });
     l.sent.forEach(function (t) { counted[t.id] = 1; items.push({ ref: ref(t), date: ymd(t.time), type: 'sent_to_them:' + (t.purpose || 'review'), amount: Math.round(t.egp), to: t.party }); });
     // other transfers in the same period that might belong to them (not salary, not your own card payments)
@@ -666,6 +679,7 @@
     chips += '<span>' + dshort(t.time) + '</span>';
     if (t.person && t.kind === 'purchase') chips += '<span class="pill aly">' + esc(personName(t.person)) + (t.autoOwner ? ' · auto' : '') + '</span>';
     if (t.person && t.kind !== 'purchase') chips += '<span class="pill ' + (t.purpose === 'review' ? 'warn' : 'aly') + '">' + esc(personName(t.person)) + ' · ' + (PURPOSE[t.purpose] || '') + '</span>';
+    if (t.split) chips += '<span class="pill aly">Split · ' + esc(personName(t.split.person)) + ' ' + fmt(t.split.egp, 0) + '</span>';
     if (t.isMove) chips += '<span class="pill warn">' + esc(t.moveTool || 'Money move') + ' · fee ' + fmt(t.moveFee) + '</span>';
     var lo = (state.loans || []).length ? loanOfTx(t.id) : null;
     if (lo) chips += '<span class="pill">loan · ' + esc(lo.name) + '</span>';
@@ -689,11 +703,12 @@
     var chips = [['all', 'All'], ['me', 'Me'], ['shared', 'Shared people']].concat(Object.keys(banksSeen).map(function (b) { return [b, bankTitle(b)]; })).concat([['subs', 'Subscriptions'], ['moves', 'Money moves'], ['debit', 'Debit card'], ['in', 'Money in'], ['acct', 'Account']]);
     var h = '<input id="search" placeholder="Search shop or name" value="' + esc(search) + '" style="margin-bottom:10px">';
     h += '<div class="chips">' + chips.map(function (c) { return '<button class="chip ' + (filter === c[0] ? 'on' : '') + '" data-act="filter" data-f="' + c[0] + '">' + c[1] + '</button>'; }).join('') + '</div>';
+    if (data.dups && data.dups.length) h += '<button class="notice" data-act="dupOpen" style="width:100%;text-align:left;margin:2px 0 8px"><span>' + (dupCount() === 1 ? '1 charge may be counted twice' : dupCount() + ' charges may be counted twice') + '</span><span class="pill warn">Check ›</span></button>';
     var list = data.txs.filter(function (t) {
       if (search && (txTitle(t) + ' ' + (t.party || '')).toLowerCase().indexOf(search.toLowerCase()) < 0) return false;
       switch (filter) {
         case 'me': return t.kind === 'purchase' && t.owner === 'me' && !t.isMove;
-        case 'shared': return !!t.person;
+        case 'shared': return !!t.person || !!t.split;
 
         case 'subs': return t.isSub;
         case 'moves': return t.isMove;
@@ -706,7 +721,7 @@
     });
     if (filter === 'me' || filter === 'shared' || (CT.BANK_NAMES[filter] || banksSeen[filter]) || filter === 'subs' || filter === 'moves') {
       var month = new Date(); month = new Date(month.getFullYear(), month.getMonth(), 1).getTime();
-      var spent = list.filter(function (t) { return t.kind === 'purchase' && t.time >= month && !t.hidden && (filter === 'moves' || !t.isMove); }).reduce(function (a, t) { return a + t.egp; }, 0);
+      var spent = list.filter(function (t) { return t.kind === 'purchase' && t.time >= month && !t.hidden && (filter === 'moves' || !t.isMove); }).reduce(function (a, t) { return a + (filter === 'me' ? myPart(t) : filter === 'shared' && t.split ? t.split.egp : t.egp); }, 0);
       h += '<div class="notice blue" style="margin:2px 0 6px">Spent this month: <b class="num">' + money(spent) + '</b></div>';
     }
     if (!list.length) return h + '<div class="list"><div class="empty">Nothing here.</div></div>';
@@ -729,7 +744,8 @@
     return 0;
   }
   function rangeEnd() { var d = new Date(); return spendRange === 'last' ? new Date(d.getFullYear(), d.getMonth(), 1).getTime() : Infinity; }
-  function whoOk(t) { return spendWho === 'all' || (spendWho === 'shared' ? t.owner !== 'me' : t.owner === 'me'); }
+  function whoOk(t) { return spendWho === 'all' || (spendWho === 'shared' ? (t.owner !== 'me' || !!t.split) : t.owner === 'me'); }
+  function whoAmt(t) { return spendWho === 'all' ? t.egp : spendWho === 'shared' ? (t.split ? t.split.egp : t.egp) : myPart(t); }
 
   function viewSpending() {
     var h = '<div class="chips">' + [['month', 'This month'], ['last', 'Last month'], ['3m', '3 months'], ['year', 'This year'], ['all', 'All']].map(function (c) {
@@ -793,7 +809,7 @@
     Object.keys(data.apps).forEach(function (name) {
       var list = data.apps[name].filter(function (t) { return !t.isSub && t.time >= from && t.time < to && whoOk(t); });
       if (!list.length) return;
-      var sum = list.reduce(function (a, t) { return a + t.egp; }, 0);
+      var sum = list.reduce(function (a, t) { return a + whoAmt(t); }, 0);
       total += sum; rows.push({ name: name, sum: sum, n: list.length });
     });
     rows.sort(function (a, b) { return b.sum - a.sum; });
@@ -903,10 +919,10 @@
     var mS = function (b) { return new Date(today.getFullYear(), today.getMonth() - b, 1).getTime(); };
     for (var i = 0; i < 6; i++) {
       var f = mS(i), t2 = i ? mS(i - 1) : Infinity, k = ymd(f).slice(0, 7), sp = 0, mv = 0, al = 0;
-      data.txs.forEach(function (t) { if (t.kind !== 'purchase' || t.hidden || t.time < f || t.time >= t2) return; if (t.isMove) mv += t.egp; else if (t.owner !== 'me') al += t.egp; else sp += t.egp; });
+      data.txs.forEach(function (t) { if (t.kind !== 'purchase' || t.hidden || t.time < f || t.time >= t2) return; if (t.isMove) mv += t.egp; else if (t.owner !== 'me') al += t.egp; else { sp += myPart(t); if (t.split) al += t.split.egp; } });
       out.monthlySpending[k] = { mine: r2(sp), sharedPeopleCharges: r2(al), moneyMoves: r2(mv) };
     }
-    var apps = {}; data.txs.forEach(function (t) { if (t.kind === 'purchase' && !t.isMove && !t.hidden && t.owner === 'me' && t.time >= mS(3)) apps[t.app] = (apps[t.app] || 0) + t.egp; });
+    var apps = {}; data.txs.forEach(function (t) { if (t.kind === 'purchase' && !t.isMove && !t.hidden && t.owner === 'me' && t.time >= mS(3)) apps[t.app] = (apps[t.app] || 0) + myPart(t); });
     out.topApps3m = Object.keys(apps).map(function (k) { return [k, r2(apps[k])]; }).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 12);
     out.subscriptions = data.subs.filter(function (x) { return x.active; }).map(function (x) { return { app: x.app, price: x.amount + ' ' + x.cur, period: x.period, next: ymd(x.next), owner: x.owner !== 'me' ? personName(x.owner) : 'me' }; });
     var mv12 = data.moves.filter(function (t) { return Date.now() - t.time < 365 * 86400000; });
@@ -1046,7 +1062,7 @@
   window.onHttp = function (id, res) {
     if (String(id).indexOf('rate:') === 0) {
       try { gotRate(id.slice(5), JSON.parse(res.body)); } catch (e) {}
-      if (--ratesBusy <= 0) { ratesBusy = 0; save(); render(); }
+      if (--ratesBusy <= 0) { ratesBusy = 0; save(true); render(); }
       return;
     }
     try {
@@ -1332,6 +1348,7 @@
   }
   var loanQ = '';
   function rowDel(html, kind, id) { return '<div class="rowwrap">' + html + '<button class="rowdel" data-act="quickDel" data-kind="' + kind + '" data-id="' + id + '" aria-label="Delete">✕</button></div>'; }
+  function dupCount() { var b = {}; (data.dups || []).forEach(function (d) { b[d.b.id] = 1; }); return Object.keys(b).length; }
   function confirmTap(el, msg) { if (el.dataset.armed) return true; el.dataset.armed = '1'; var old = el.textContent; el.textContent = msg; setTimeout(function () { if (el.isConnected) { delete el.dataset.armed; el.textContent = old; } }, 3000); return false; }
   function loansPanel() {
     var loans = state.loans || [];
@@ -1425,7 +1442,7 @@
     var fixed = ex.reduce(function (a, x) { return a + x.e.amount; }, 0) + gamAmt;
     var subs = data.subs.filter(function (x) { return x.active && x.owner === 'me'; }).reduce(function (a, x) { return a + x.perMonth; }, 0);
     var today = new Date(), spend3 = 0;
-    data.txs.forEach(function (t) { if (t.kind === 'purchase' && !t.isMove && !t.hidden && t.owner === 'me' && !t.isSub && t.time >= new Date(today.getFullYear(), today.getMonth() - 3, 1).getTime() && t.time < new Date(today.getFullYear(), today.getMonth(), 1).getTime()) spend3 += t.egp; });
+    data.txs.forEach(function (t) { if (t.kind === 'purchase' && !t.isMove && !t.hidden && t.owner === 'me' && !t.isSub && t.time >= new Date(today.getFullYear(), today.getMonth() - 3, 1).getTime() && t.time < new Date(today.getFullYear(), today.getMonth(), 1).getTime()) spend3 += myPart(t); });
     var usual = spend3 / 3, left = income - fixed - subs - usual;
     var debt = data.cards.filter(function (c) { return !c.debit; }).reduce(function (a, c) { return a + (c.debt || 0); }, 0);
     var h = '<div class="list mt" style="padding:14px 16px;border-left:3px solid var(--accent)"><div style="display:flex;justify-content:space-between;align-items:center"><div style="font-weight:600">🧾 Monthly budget</div><button class="muted" style="font-size:12.5px" data-act="editExp">Edit expenses</button></div>';
@@ -1510,7 +1527,7 @@
     data.txs.forEach(function (t) {
       if (t.time < from3 || t.time >= to3 || t.hidden) return;
       if (t.kind === 'acct_in' && incomeRe.test(t.party || '')) inc += t.egp;
-      if (t.kind === 'purchase' && !t.isMove && t.owner === 'me') spend += t.egp;
+      if (t.kind === 'purchase' && !t.isMove && t.owner === 'me') spend += myPart(t);
     });
     if (inc > 0) {
       var mi = inc / 3, ms = spend / 3, rate = (mi - ms) / mi * 100;
@@ -1524,8 +1541,8 @@
     var thisM = 0, prev = [0, 0, 0], dom = today.getDate();
     data.txs.forEach(function (t) {
       if (t.kind !== 'purchase' || t.isMove || t.hidden || t.owner !== 'me') return;
-      if (t.time >= monthStart(0)) thisM += t.egp;
-      for (var i = 1; i <= 3; i++) if (t.time >= monthStart(i) && t.time < monthStart(i - 1) && new Date(t.time).getDate() <= dom) prev[i - 1] += t.egp;
+      if (t.time >= monthStart(0)) thisM += myPart(t);
+      for (var i = 1; i <= 3; i++) if (t.time >= monthStart(i) && t.time < monthStart(i - 1) && new Date(t.time).getDate() <= dom) prev[i - 1] += myPart(t);
     });
     var avgPrev = (prev[0] + prev[1] + prev[2]) / 3;
     if (avgPrev > 0 && dom >= 7) {
@@ -1535,7 +1552,7 @@
 
     // 6. Where the money went last month
     var lm = {}, lmFrom = monthStart(1), lmTo = monthStart(0);
-    data.txs.forEach(function (t) { if (t.kind === 'purchase' && !t.isMove && !t.hidden && t.owner === 'me' && t.time >= lmFrom && t.time < lmTo) lm[t.app] = (lm[t.app] || 0) + t.egp; });
+    data.txs.forEach(function (t) { if (t.kind === 'purchase' && !t.isMove && !t.hidden && t.owner === 'me' && t.time >= lmFrom && t.time < lmTo) lm[t.app] = (lm[t.app] || 0) + myPart(t); });
     var top = Object.keys(lm).map(function (k) { return [k, lm[k]]; }).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 3);
     if (top.length) add('info', '🏷', 'Biggest spending last month', top.map(function (x) { return esc(x[0]) + ': <b>' + money(x[1], 'EGP', 0) + '</b>'; }).join('<br>'));
 
@@ -1562,6 +1579,11 @@
       if (l.review) add('warn', '🏷', l.review + ' transfer(s) to ' + nm + ' need a label', 'Mark each as money you lent or a gift so the balance is right.', { act: 'reviewPerson', id: l.id });
     });
 
+    data.cards.filter(function (c) { return c.silent; }).slice(0, 3).forEach(function (c) {
+      add('warn', '📭', 'No messages from ' + esc(cardLabel(c)) + ' for ' + c.silentDays + ' days',
+        IOS ? 'If you still use this card, check that the Shortcuts automation still runs.'
+          : 'If you still use this card, the bank may have changed its message. Check Not understood, or teach the new format.', { act: 'coverage' });
+    });
     var order = { bad: 0, warn: 1, info: 2, good: 3 };
     tips.sort(function (p, q) { return order[p.lvl] - order[q.lvl]; });
     var col = { bad: 'var(--bad)', warn: 'var(--warn)', info: 'var(--accent)', good: 'var(--good)' };
@@ -1585,6 +1607,9 @@
       '<div class="kv"><span>Bank messages found</span><b class="num">' + sms.length + '</b></div>' +
       '<div class="kv"><span>Transactions</span><b class="num">' + data.txs.length + '</b></div>' +
       '<div class="kv"><span>Declined (ignored)</span><b class="num">' + data.declined.length + '</b></div></div>';
+    var covCards = data.cards.filter(function (c) { return c.bank !== 'INSTAPAY'; });
+    if (covCards.length) h += '<div class="section-title">Banks and cards <button data-act="coverage">Details</button></div><div class="list" style="padding:4px 14px">' + covCards.map(function (c) {
+      return '<div class="kv"><span>' + esc(cardLabel(c)) + '<br><small class="muted">' + (c.msgCount ? c.msgCount + ' messages · last ' + dshort(c.lastMsg) : 'No messages yet') + '</small></span>' + (c.silent ? '<span class="pill warn">Quiet ' + c.silentDays + ' days</span>' : '') + '</div>'; }).join('') + '</div>';
     h += '<div class="section-title">Ask Claude</div><div class="list" style="padding:4px 14px 14px">' +
       '<div class="muted" style="font-size:13px;margin:10px 0">Get an API key at console.anthropic.com → API keys (billed by Anthropic separately from a Claude subscription). The key is kept only in this app on this phone.</div>' +
       '<div class="kv"><span>Key</span><b>' + (A && A.hasKey && A.hasKey() ? '<span class="pill good">Saved</span>' : '<span class="pill warn">Not set</span>') + '</b></div>' +
@@ -1622,11 +1647,67 @@
       '<div class="muted" style="font-size:12px">' + (auto ? (state.ratesTime ? 'Updated ' + dlong(state.ratesTime) + ' ' + hm(state.ratesTime) + (state.ratesDate ? ' · market rate of ' + esc(state.ratesDate) : '') : 'Not loaded yet — tap Refresh.') + ' Refreshes every 3 hours while the app is open.' : 'Typed by you. Turn on “Update automatically” for live rates.') +
       ' Used for foreign purchases when the change in your card limit can\'t tell the exact EGP amount.</div></div>';
 
-    h += '<div class="section-title">Messages</div><div class="list" style="padding:14px"><div class="btnrow"><button class="btn ghost small" data-act="paste">Add messages by paste</button><button class="btn ghost small" data-act="unknown">Not understood (' + data.unknown.length + ')</button></div><button class="btn small mt" style="width:100%" data-act="export">Export all messages (share to WhatsApp / Claude)</button>' +
+    h += '<div class="section-title">Messages</div><div class="list" style="padding:14px"><div class="btnrow"><button class="btn ghost small" data-act="paste">Add messages by paste</button><button class="btn ghost small" data-act="unknown">Not understood (' + data.unknown.length + ')</button>' + (data.dups && data.dups.length ? '<button class="btn ghost small" data-act="dupOpen">Possible duplicates (' + data.dups.length + ')</button>' : '') + '</div><button class="btn small mt" style="width:100%" data-act="export">Export all messages (share to WhatsApp / Claude)</button>' +
       (state.pasted.length ? '<div class="muted mt" style="font-size:13px">' + state.pasted.length + ' pasted messages saved. <button style="color:var(--bad)" data-act="clearPasted">Remove them</button></div>' : '') + '</div>';
-    h += '<div class="section-title">Backup</div><div class="list" style="padding:14px"><div class="muted" style="font-size:13px;margin-bottom:10px">Your labels, limits and gam\'eya ticks are saved only on this phone. Only “Ask Claude” uses the internet, and only when you ask.</div><div class="btnrow"><button class="btn ghost small" data-act="backup">Share backup</button><button class="btn ghost small" data-act="restore">Restore from clipboard</button></div></div>';
-    h += '<div class="mt"><button class="btn danger small" data-act="reset" style="width:100%">Reset all settings</button></div>';
+    h += '<div class="section-title">Backup</div><div class="list" style="padding:14px"><div class="muted" style="font-size:13px;margin-bottom:10px">Everything you set up (cards, people, labels, gam\'eya, loans) is saved only on this phone. Save a backup file and keep it somewhere safe, like Google Drive, before you change phones.</div>' +
+      '<div class="kv"><span>Last backup</span><b>' + (state.lastBackup ? dlong(state.lastBackup) : 'Never') + '</b></div>' +
+      '<div class="btnrow mt"><button class="btn small" data-act="backup">Save backup file</button><label class="btn ghost small" for="restoreFile" style="text-align:center">Restore from file</label></div>' +
+      '<input type="file" id="restoreFile" accept=".json,application/json,text/plain" style="display:none">' +
+      '<button class="muted mt" style="font-size:12.5px" data-act="restore">Restore from clipboard (older backups)</button>' +
+      '<div class="muted mt" style="font-size:12px">The file has your shared people\'s names and notes' + (IOS ? ' and your bank messages' : '') + '. Your Claude key is not in it.</div></div>';
+    h += '<div class="mt"><button class="btn danger small" data-act="reset" style="width:100%">Erase all my data</button></div>';
     return h;
+  }
+  // ----- backup file: read, preview, restore -----
+  var pendingBackupTime = 0, pendingRestore = null;
+  window.onFileSaved = function (ok, info) {
+    if (ok) { state.lastBackup = pendingBackupTime || Date.now(); save(); render(); toast('Backup saved'); }
+    else toast('Backup not saved' + (info ? ': ' + info : ''));
+    pendingBackupTime = 0;
+  };
+  function readBackup(raw) {
+    var j; try { j = JSON.parse(raw); } catch (e) { return null; }
+    if (!j || typeof j !== 'object') return null;
+    var s = j.flosnaBackup ? j.state : j;
+    if (!s || typeof s.cards !== 'object' || !s.cards || typeof s.overrides !== 'object' || !s.overrides || !Array.isArray(s.people || [])) return null;
+    return { state: s, made: j.flosnaBackup ? j.made : 0, messages: j.flosnaBackup && Array.isArray(j.messages) ? j.messages : null };
+  }
+  function restorePreview(raw) {
+    var b = readBackup(String(raw || ''));
+    if (!b) { toast('This file is not a Flosna backup'); return; }
+    pendingRestore = b; var s = b.state;
+    var row = function (l, v) { return '<div class="kv"><span>' + l + '</span><b class="num">' + v + '</b></div>'; };
+    openSheet('<h2>Restore this backup?</h2><div class="subt">' + (b.made ? 'Made on ' + dlong(b.made) + ' ' + hm(b.made) : 'Older backup') + '</div>' +
+      '<div class="list" style="padding:4px 14px">' + row('Shared people', (s.people || []).length) + row('Cards set up', Object.keys(s.cards || {}).length) +
+      row('Your changes to charges', Object.keys(s.overrides || {}).length) + row("Gam'eya, plans, loans", (s.gameyas || []).length + (s.plans || []).length + (s.loans || []).length) +
+      (b.messages ? row('Bank messages', b.messages.length) : '') + '</div>' +
+      '<div class="muted mt" style="font-size:13px">It replaces what Flosna has on this phone now. You can undo right after.</div>' +
+      '<div class="btnrow mt"><button class="btn" data-act="restoreYes">Restore</button><button class="btn ghost" data-act="close">Cancel</button></div>');
+  }
+  // ----- possible duplicates -----
+  function dupSheet() {
+    var dl = data.dups || [];
+    if (!dl.length) { closeSheet(); return; }
+    var row = function (t) { return '<div class="kv"><span>' + esc(txTitle(t)) + '<br><small class="muted">' + dlong(t.time) + ' ' + hm(t.time) + (t.cardKey ? ' · ' + esc(t.bank + ' •' + t.last4) : '') + '</small></span><b class="num">' + money(t.egp) + '</b></div>'; };
+    openSheet('<h2>Possible duplicates</h2><div class="subt">Same card, amount and shop within 10 minutes. Hide the copy, or keep both if you really paid twice.</div>' +
+      dl.map(function (d) {
+        return '<div class="list" style="padding:6px 14px 12px;margin-bottom:12px">' + row(d.a) + row(d.b) +
+          '<div style="margin:6px 0"><span class="pill ' + (d.sameText ? 'warn' : '') + '">' + (d.sameText ? 'Same message twice' : 'Two different messages') + '</span></div>' +
+          '<div class="btnrow"><button class="btn ghost small" data-act="dupKeep" data-key="' + esc(d.key) + '">Keep both</button><button class="btn small" data-act="dupHide" data-id="' + esc(d.b.id) + '">Hide the second</button></div></div>';
+      }).join(''));
+  }
+  // ----- which banks and cards send messages, and which went quiet -----
+  function coverageSheet() {
+    var cs = data.cards.filter(function (c) { return c.bank !== 'INSTAPAY'; }).slice().sort(function (a, b) { return (b.silent ? 1 : 0) - (a.silent ? 1 : 0) || (b.lastMsg || 0) - (a.lastMsg || 0); });
+    var h = '<h2>Banks and cards</h2><div class="subt">How many messages Flosna read from each card, and when the last one came.</div>';
+    if (A && A.hasPermission && !A.hasPermission()) h += '<div class="notice blue"><span>Flosna can\'t read SMS.</span><button class="btn small" data-act="perm">Allow</button></div>';
+    h += '<div class="list" style="padding:4px 14px">' + (cs.length ? cs.map(function (c) {
+      return '<div class="kv" style="align-items:center"><span>' + esc(cardLabel(c)) + '<br><small class="muted">' + (c.msgCount ? c.msgCount + ' messages · last ' + dlong(c.lastMsg) : 'No messages yet') + '</small></span>' +
+        (c.silent ? '<span style="text-align:right"><span class="pill warn">Quiet ' + c.silentDays + ' days</span><br><button class="chip" style="margin-top:6px;padding:4px 10px;font-size:12px" data-act="quietOk" data-key="' + esc(c.key) + '">I stopped using it</button></span>' : '') + '</div>';
+    }).join('') : '<div class="empty">No cards yet.</div>') + '</div>';
+    h += '<div class="btnrow mt"><button class="btn ghost small" data-act="unknown">Not understood (' + data.unknown.length + ')</button><button class="btn ghost small" data-act="parserEdit">Teach a new format</button></div>' +
+      '<div class="btnrow mt"><button class="btn ghost small" data-act="paste">Add messages by paste</button></div>';
+    openSheet(h);
   }
   function field(label, input) { return '<div class="field"><label>' + label + '</label>' + input + '</div>'; }
 
@@ -1711,9 +1792,18 @@
       h += field('What is this?', seg('move', [['spend', 'Spending'], ['move', 'Moving money (Fawry, wallet, cash out)']], t.isMove ? 'move' : 'spend'));
       if (t.isMove) h += '<div class="muted" style="font-size:12.5px;margin-top:-4px">About ' + money(t.moved) + ' taken out, ' + money(t.moveFee) + ' fee. Still owed on the card.</div>';
       if (state.people.length) {
-        h += field('Whose purchase is this?', seg('owner', [['me', 'Me']].concat(state.people.map(function (p) { return [p.id, p.name]; })), t.owner));
-        if (t.autoOwner) h += '<div class="muted" style="font-size:12.5px;margin-top:-4px">Set by ' + esc(personName(t.owner)) + '\'s shop list.</div>';
-        h += '<label style="display:flex;gap:10px;align-items:center;margin:6px 0 12px;font-size:14px"><input type="checkbox" id="alwaysOwner" style="width:auto"> Always give "' + esc(t.app) + '" to the person chosen above</label>';
+        var cur0 = t.split ? 'split' : t.owner, spv = o.split || {};
+        h += field('Whose purchase is this?', seg('owner', [['me', 'Me']].concat(state.people.map(function (p) { return [p.id, p.name]; })).concat(t.isMove ? [] : [['split', 'Split']]), cur0));
+        if (t.autoOwner) h += '<div class="muted" style="font-size:12.5px;margin-top:-4px">Set by ' + esc(personName(t.owner)) + '\'s apps or shop list.</div>';
+        if (!t.isMove) {
+          var spUnit = spv.amount != null && spv.pct == null ? 'egp' : 'pct';
+          h += '<div id="splitBox" style="display:' + (cur0 === 'split' ? 'block' : 'none') + '">' +
+            field('Split with', seg('splitWho', state.people.map(function (p) { return [p.id, p.name]; }), (state.people.some(function (p) { return p.id === spv.person; }) ? spv.person : state.people[0].id))) +
+            '<div style="display:flex;gap:10px;align-items:flex-end">' + field('Their part', '<input id="splitAmt" type="number" inputmode="decimal" value="' + (spUnit === 'egp' ? esc(spv.amount) : (spv.pct != null ? spv.pct : 50)) + '">') +
+            field('&nbsp;', seg('splitUnit', [['pct', '%'], ['egp', 'EGP']], spUnit)) + '</div>' +
+            '<div class="muted" id="splitHint" data-total="' + t.egp + '" style="font-size:13px;margin:-4px 0 10px"></div></div>';
+        }
+        h += '<label id="alwaysRow" data-orig="' + esc(cur0) + '" style="display:none;gap:10px;align-items:center;margin:6px 0 12px;font-size:14px"><input type="checkbox" id="alwaysOwner" style="width:auto"> Do the same for every "' + esc(t.app) + '" charge</label>';
       } else h += '<div class="muted" style="font-size:12.5px;margin:-2px 0 10px">Someone else uses your card? Add them under Shared.</div>';
       h += field('App / shop group (all charges from "' + esc(t.merchant) + '")', '<input id="appname" value="' + esc(t.app) + '">');
       var sv = state.subs[t.subKey] || 'auto';
@@ -1736,7 +1826,14 @@
     }
     h += '<div class="field"><label>Original message</label><div class="raw">' + esc(t.raw) + '</div></div>';
     h += '<div class="btnrow"><button class="btn" data-act="saveTx" data-id="' + id + '">Save</button></div>';
-    openSheet(h);
+    openSheet(h, splitHint);
+  }
+  function splitHint(sh) {
+    var hb = sh && sh.querySelector('#splitHint'); if (!hb) return;
+    var total = +hb.dataset.total, v = parseFloat((sh.querySelector('#splitAmt') || {}).value), un = segVal(sh, 'splitUnit');
+    var their = un === 'egp' ? v : total * v / 100, who = segVal(sh, 'splitWho');
+    hb.textContent = their > 0 && their < total ? 'You: ' + money(Math.round((total - their) * 100) / 100) + ' · ' + personName(who) + ': ' + money(Math.round(their * 100) / 100)
+      : 'Their part must be more than 0 and less than ' + money(total);
   }
   function saveTx(sh, id) {
     var t = data.txs.filter(function (x) { return x.id === id; })[0];
@@ -1746,16 +1843,28 @@
       var mvSel = segVal(sh, 'move') === 'move';
       var mvRule = state.moveRules.some(function (r) { return r && String(t.merchant).toUpperCase().indexOf(r.toUpperCase()) >= 0; });
       if (mvSel === mvRule) delete o.move; else o.move = mvSel;
-      if (ow) {
+      if (ow === 'split') {
+        var who = segVal(sh, 'splitWho'), un = segVal(sh, 'splitUnit'), v = parseFloat(sh.querySelector('#splitAmt').value); if (!who) { toast('Choose who to split with'); return; }
+        var their = un === 'egp' ? v : t.egp * v / 100;
+        if (!(their > 0 && their < t.egp)) { toast('Their part must be more than 0 and less than ' + money(t.egp)); return; }
+        o.split = un === 'egp' ? { person: who, amount: v } : { person: who, pct: v }; delete o.owner;
+      } else if (ow) {
+        delete o.split;
         var mUp = String(t.merchant).toUpperCase().replace(/\s+/g, ' ').trim();
-        var ownerOf = function () { return (state.people.filter(function (pp) { return (pp.rules || []).some(function (r) { return r && mUp.indexOf(String(r).toUpperCase()) >= 0; }); })[0] || {}).id || 'me'; };
+        var ownerOf = function () {
+          var ao = (state.appOwner || {})[CT.upper(t.app)]; if (ao) return ao;
+          var byA = state.people.filter(function (pp) { return (pp.apps || []).some(function (a) { return CT.upper(a) === CT.upper(t.app); }); })[0]; if (byA) return byA.id;
+          return (state.people.filter(function (pp) { return (pp.rules || []).some(function (r) { return r && mUp.indexOf(String(r).toUpperCase()) >= 0; }); })[0] || {}).id || 'me'; };
         var aw = sh.querySelector('#alwaysOwner');
-        if (aw && aw.checked) {
-          state.people.forEach(function (pp) { pp.rules = (pp.rules || []).filter(function (r) { return mUp.indexOf(String(r).toUpperCase()) < 0; }); });
-          var tgt = state.people.filter(function (pp) { return pp.id === ow; })[0];
-          if (tgt) tgt.rules.push(mUp);
-        }
-        if (ow === ownerOf()) delete o.owner; else o.owner = ow;
+        if (aw && aw.checked && aw.offsetParent !== null) {
+          var ap = CT.upper(t.app), tgt = state.people.filter(function (pp) { return pp.id === ow; })[0];
+          state.people.forEach(function (pp) { pp.apps = (pp.apps || []).filter(function (a) { return CT.upper(a) !== ap; }); });
+          if (tgt) tgt.apps.push(t.app);
+          state.appOwner = state.appOwner || {}; state.appOwner[ap] = tgt ? tgt.id : 'me';
+          data.txs.forEach(function (x) { var ox = state.overrides[x.id]; if (ox && CT.upper(x.app) === ap) { delete ox.owner; delete ox.split; } });
+          delete o.owner; delete o.split;
+          sheetOpen.alwaysMsg = 'Every "' + t.app + '" charge is now ' + (tgt ? tgt.name + '\'s' : 'yours');
+        } else { if (ow === ownerOf()) delete o.owner; else o.owner = ow; }
       }
     } else if (state.people.length) {
       var tp = segVal(sh, 'tperson'), pu = segVal(sh, 'purpose');
@@ -1777,7 +1886,8 @@
     o.note = sh.querySelector('#note').value.trim(); if (!o.note) delete o.note;
     o.hidden = sh.querySelector('#hidden').checked; if (!o.hidden) delete o.hidden;
     if (Object.keys(o).length) state.overrides[id] = o; else delete state.overrides[id];
-    save(); closeSheet(); render(); toast('Saved');
+    var amsg = sheetOpen && sheetOpen.alwaysMsg;
+    save(); closeSheet(); render(); toast(amsg || 'Saved');
   }
 
   function cardSheet(key) {
@@ -1915,6 +2025,12 @@
       case 'card': cardSheet(el.dataset.key); break;
       case 'tx': txSheet(el.dataset.id); break;
       case 'seg': el.parentNode.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b === el); }); if (sheetOpen && sheetOpen.payoff) payoffRefresh();
+        if (sheetOpen) { var sgn = el.parentNode.dataset.seg, ssh = sheetOpen.sh;
+          if (sgn === 'owner') { var sb = ssh.querySelector('#splitBox'), ar = ssh.querySelector('#alwaysRow'), ov2 = el.dataset.v;
+            if (sb) sb.style.display = ov2 === 'split' ? 'block' : 'none';
+            if (ar) ar.style.display = ov2 !== 'split' && ov2 !== ar.dataset.orig ? 'flex' : 'none'; }
+          if (sgn === 'splitUnit') { var sa = ssh.querySelector('#splitAmt'), tot = +(ssh.querySelector('#splitHint') || {}).dataset.total; if (sa) sa.value = el.dataset.v === 'pct' ? 50 : Math.round(tot / 2); }
+          if (sgn === 'owner' || sgn === 'splitUnit' || sgn === 'splitWho') splitHint(ssh); }
         if (sheetOpen && sheetOpen.loanForm) setTimeout(loanRefresh, 0);
         if (el.parentNode.dataset.seg === 'scur') { var fxb = sh.querySelector('#sfx'); if (fxb) fxb.style.display = el.dataset.v === 'EGP' ? 'none' : ''; }
         break;
@@ -1959,7 +2075,8 @@
         state.people = state.people.filter(function (x) { return x.id !== pid; }).concat([rec]);
         save(); closeSheet(); sharedId = pid; tab = 'shared'; render(); toast('Saved'); break;
       }
-      case 'personDel': state.people = state.people.filter(function (x) { return x.id !== el.dataset.id; }); save(); closeSheet(); sharedId = null; render(); break;
+      case 'personDel': { if (!confirmTap(el, 'Tap again to remove')) break; var pdn = ((state.people || []).filter(function (x) { return x.id === el.dataset.id; })[0] || {}).name;
+        withUndo((pdn || 'Person') + ' removed', function () { state.people = state.people.filter(function (x) { return x.id !== el.dataset.id; }); }); closeSheet(); sharedId = null; render(); break; }
       case 'reviewPerson': filter = 'shared'; tab = 'activity'; render(); break;
       case 'trackPerson': {
         var pr = buildPeople().filter(function (x) { return x.key === el.dataset.key; })[0];
@@ -2006,29 +2123,34 @@
       case 'trailOpen': trailSheet(el.dataset.id); break;
       case 'monthOpen': monthQ = ''; monthSheet(el.dataset.id, +el.dataset.k); break;
       case 'mRemove': case 'mAdd': {
+        if (el.dataset.act === 'mRemove' && !confirmTap(el, 'Tap again')) break;
         var tx = data.txs.filter(function (x) { return x.id === el.dataset.tx; })[0]; if (!tx) break;
-        var ov = state.overrides[tx.id] = state.overrides[tx.id] || {};
-        if (el.dataset.act === 'mRemove') {
-          if (tx.kind === 'purchase') ov.owner = 'me';
-          else if (tx.kind === 'acct_out') ov.purpose = 'gift';
-          else ov.purpose = 'ignore';
-        } else {
-          if (tx.kind === 'purchase') ov.owner = el.dataset.id;
-          else { ov.person = el.dataset.id; ov.purpose = el.dataset.as; }
-        }
-        save(); data = CT.compute(state, sms); render(); monthSheet(el.dataset.id, +el.dataset.k); return;
+        var mrm = function () { var ov = state.overrides[tx.id] = state.overrides[tx.id] || {};
+          if (el.dataset.act === 'mRemove') {
+            if (tx.kind === 'purchase') { if (tx.split) delete ov.split; else ov.owner = 'me'; }
+            else if (tx.kind === 'acct_out') ov.purpose = 'gift';
+            else ov.purpose = 'ignore';
+          } else {
+            if (tx.kind === 'purchase') ov.owner = el.dataset.id;
+            else { ov.person = el.dataset.id; ov.purpose = el.dataset.as; }
+          } };
+        if (el.dataset.act === 'mRemove') withUndo('Removed from this month', mrm); else { mrm(); save(); }
+        data = CT.compute(state, sms); render(); monthSheet(el.dataset.id, +el.dataset.k); return;
       }
-      case 'mManualDel': state.manual = state.manual.filter(function (m) { return m.id !== el.dataset.mid; }); save(); data = CT.compute(state, sms); render(); monthSheet(el.dataset.id, +el.dataset.k); return;
+      case 'mManualDel': if (!confirmTap(el, 'Tap again')) break; withUndo('Entry deleted', function () { state.manual = state.manual.filter(function (m) { return m.id !== el.dataset.mid; }); }); data = CT.compute(state, sms); render(); monthSheet(el.dataset.id, +el.dataset.k); return;
       case 'setBalance': balanceSheet(el.dataset.id); break;
       case 'reviewAsk': reviewAsk(el.dataset.id); break;
       case 'quickDel': {
         if (!confirmTap(el, 'Delete?')) break;
         var qk = el.dataset.kind, qi = el.dataset.id, qn = '';
+        withUndo('Deleted', function () {
         if (qk === 'person') { qn = ((state.people || []).filter(function (x) { return x.id === qi; })[0] || {}).name; state.people = state.people.filter(function (x) { return x.id !== qi; }); if (sharedId === qi) sharedId = null; }
         else if (qk === 'gam') { qn = ((state.gameyas || []).filter(function (x) { return x.id === qi; })[0] || {}).name; state.gameyas = state.gameyas.filter(function (x) { return x.id !== qi; }); }
         else if (qk === 'plan') { qn = ((state.plans || []).filter(function (x) { return x.id === qi; })[0] || {}).name; state.plans = state.plans.filter(function (x) { return x.id !== qi; }); }
         else { qn = ((state.loans || []).filter(function (x) { return x.id === qi; })[0] || {}).name; state.loans = (state.loans || []).filter(function (x) { return x.id !== qi; }); }
-        save(); render(); toast((qn || 'It') + ' deleted'); break;
+        });
+        var ub = $('#undo span'); if (ub) ub.textContent = (qn || 'It') + ' deleted';
+        render(); break;
       }
       case 'loanEdit': { var le = (state.loans || []).filter(function (x) { return x.id === el.dataset.id; })[0]; if (le && le.mode === 'payoff') payoffSheet(le.id); else loanSheet(el.dataset.id); break; }
       case 'poNew': closeSheet(true); payoffSheet(null, el.dataset.key); break;
@@ -2074,7 +2196,8 @@
         var oldL = (state.loans || []).filter(function (x) { return x.id === LL.id; })[0]; LL.txs = oldL ? oldL.txs || [] : (sheetOpen.loanFromTx ? [sheetOpen.loanFromTx] : []); if (!LL.name) LL.name = (LOAN_TYPES.filter(function (t) { return t[0] === LL.type; })[0] || ['', 'Loan'])[1].replace(/^\S+\s/, '') + ' loan';
         state.loans = (state.loans || []).filter(function (x) { return x.id !== LL.id; }).concat([LL]); save(); closeSheet(); render(); toast('Saved'); break;
       }
-      case 'loanDel': if (!confirmTap(el, 'Tap again to delete')) break; state.loans = (state.loans || []).filter(function (x) { return x.id !== el.dataset.id; }); save(); closeSheet(); render(); break;
+      case 'loanDel': { if (!confirmTap(el, 'Tap again to delete')) break; var ldn = ((state.loans || []).filter(function (x) { return x.id === el.dataset.id; })[0] || {}).name;
+        withUndo((ldn || 'Loan') + ' deleted', function () { state.loans = (state.loans || []).filter(function (x) { return x.id !== el.dataset.id; }); }); closeSheet(); render(); break; }
       case 'planEdit': planSheet(el.dataset.id, el.dataset.owner); break;
       case 'planSave': {
         var pa = parseFloat(sh.querySelector('#pla').value), ps = sh.querySelector('#pls').value;
@@ -2084,7 +2207,8 @@
         state.plans = (state.plans || []).filter(function (x) { return x.id !== plid; }).concat([prec]);
         save(); closeSheet(); render(); toast('Saved'); break;
       }
-      case 'planDel': state.plans = state.plans.filter(function (x) { return x.id !== el.dataset.id; }); save(); closeSheet(); render(); break;
+      case 'planDel': { if (!confirmTap(el, 'Tap again to delete')) break; var pln = ((state.plans || []).filter(function (x) { return x.id === el.dataset.id; })[0] || {}).name;
+        withUndo((pln || 'Plan') + ' deleted', function () { state.plans = state.plans.filter(function (x) { return x.id !== el.dataset.id; }); }); closeSheet(); render(); break; }
       case 'fxFeeSet': return;
       case 'guide': guideSheet(); break;
       case 'guideDone': state.onboarded = true; save(); closeSheet(); break;
@@ -2152,7 +2276,7 @@
         if (el.dataset.i !== '' && el.dataset.i != null) { rec.id = L[+el.dataset.i].id; rec.on = L[+el.dataset.i].on; L[+el.dataset.i] = rec; } else L.push(rec);
         save(); closeSheet(); render(); toast('Saved'); break;
       }
-      case 'toolDel': myTools().splice(+el.dataset.i, 1); save(); closeSheet(); render(); break;
+      case 'toolDel': if (!confirmTap(el, 'Tap again to delete')) break; withUndo('Deleted', function () { myTools().splice(+el.dataset.i, 1); }); closeSheet(); render(); break;
       case 'openGam': gamId = el.dataset.id; tab = 'shared'; window.scrollTo(0, 0); render(); break;
       case 'closeGam': gamId = null; render(); break;
       case 'gamEdit': gamSheet(el.dataset.id, el.dataset.owner); break;
@@ -2166,7 +2290,8 @@
         state.gameyas = state.gameyas.filter(function (x) { return x.id !== gid; }).concat([rec]);
         save(); closeSheet(); gamId = gid; tab = 'shared'; render(); toast('Saved'); break;
       }
-      case 'gamDel': state.gameyas = state.gameyas.filter(function (x) { return x.id !== el.dataset.id; }); save(); closeSheet(); gamId = null; render(); break;
+      case 'gamDel': { if (!confirmTap(el, 'Tap again to delete')) break; var gdn = ((state.gameyas || []).filter(function (x) { return x.id === el.dataset.id; })[0] || {}).name;
+        withUndo((gdn || "Gam'eya") + ' deleted', function () { state.gameyas = state.gameyas.filter(function (x) { return x.id !== el.dataset.id; }); }); closeSheet(); gamId = null; render(); break; }
       case 'gamTick': {
         var gg = state.gameyas.filter(function (x) { return x.id === el.dataset.id; })[0]; if (!gg) break;
         gg.ticks = gg.ticks || {}; var tk = gg.ticks[el.dataset.ym] = gg.ticks[el.dataset.ym] || {};
@@ -2195,7 +2320,7 @@
         state.manual = state.manual.filter(function (x) { return x.id !== m.id; }).concat([m]);
         save(); closeSheet(); render(); toast('Saved'); break;
       }
-      case 'delManual': state.manual = state.manual.filter(function (x) { return x.id !== el.dataset.id; }); save(); closeSheet(); render(); break;
+      case 'delManual': if (!confirmTap(el, 'Tap again')) break; withUndo('Entry deleted', function () { state.manual = state.manual.filter(function (x) { return x.id !== el.dataset.id; }); }); closeSheet(); render(); break;
       case 'parserEdit': parserSheet(el.dataset.i); break;
       case 'parserAI': {
         if (!A || !A.askClaude) { toast('Works in the phone app'); break; }
@@ -2221,7 +2346,7 @@
         if (el.dataset.i !== '' && el.dataset.i != null) state.customParsers[+el.dataset.i] = cp2; else state.customParsers.push(cp2);
         save(); closeSheet(); render(); toast('Saved'); break;
       }
-      case 'parserDel': state.customParsers.splice(+el.dataset.i, 1); save(); closeSheet(); render(); break;
+      case 'parserDel': if (!confirmTap(el, 'Tap again to delete')) break; withUndo('Deleted', function () { state.customParsers.splice(+el.dataset.i, 1); }); closeSheet(); render(); break;
       case 'unknown': listSheet('Not understood', data.unknown); break;
       case 'paste': {
         openSheet('<h2>Add messages by paste</h2><div class="subt">Paste one or more bank SMS. Separate messages with an empty line. Useful for old messages no longer on the phone.</div><textarea id="pasteBox" placeholder="Your Credit Card ending with *** 1234 has been used for EGP ..."></textarea>' + field('Date for these messages (if not inside the text)', '<input id="pasteDate" type="date" value="' + ymd(Date.now()) + '">') + '<div class="btnrow mt">' + (A ? '<button class="btn ghost" data-act="pasteClip">Paste from clipboard</button>' : '') + '<button class="btn" data-act="pasteSave">Add</button></div>');
@@ -2259,27 +2384,60 @@
         }
         break;
       }
-      case 'clearPasted': state.pasted = []; save(); render(); break;
+      case 'clearPasted': if (!confirmTap(el, 'Tap again to remove')) break; withUndo('Pasted messages removed', function () { state.pasted = []; }); render(); break;
       case 'backup': {
-        var txt = JSON.stringify(state);
-        if (A) A.share(txt); else { navigator.clipboard && navigator.clipboard.writeText(txt); toast('Copied'); }
+        var stamp = Date.now(), bst = JSON.parse(JSON.stringify(state)); bst.lastBackup = stamp;
+        var bk = { flosnaBackup: 1, made: stamp, app: 'Flosna', state: bst };
+        if (IOS) bk.messages = sms.map(function (m) { return { body: m.body, date: m.date, address: m.address || '' }; });
+        var btxt = JSON.stringify(bk), bname = 'Flosna-backup-' + ymd(stamp) + '.json';
+        if (A && A.saveFile) { pendingBackupTime = stamp; A.saveFile(bname, 'application/json', btxt); }
+        else if (A && A.exportText) {
+          var br = A.exportText(bname, btxt);
+          if (String(br).indexOf('ERROR') === 0) toast('Could not save the backup');
+          else { state.lastBackup = stamp; save(); render(); toast('Backup saved to ' + br); }
+        } else {
+          var bb = new Blob([btxt], { type: 'application/json' }), bu = URL.createObjectURL(bb), ba = document.createElement('a');
+          ba.href = bu; ba.download = bname; document.body.appendChild(ba); ba.click(); ba.remove();
+          state.lastBackup = stamp; save(); render(); toast('Backup saved');
+        }
         break;
       }
-      case 'restore': {
-        try {
-          var raw = A ? A.paste() : prompt('Paste backup');
-          var s = JSON.parse(raw);
-          if (!s || !s.cards || !s.overrides) throw 0;
-          state = CT.mergeState(s); save(); render(); toast('Backup restored');
-        } catch (x) { toast('Clipboard does not hold a backup'); }
-        break;
+      case 'restore': restorePreview(A ? A.paste() : prompt('Paste backup')); break;
+      case 'restoreYes': {
+        var b = pendingRestore; pendingRestore = null; if (!b) break;
+        closeSheet(true);
+        withUndo('Backup restored', function () {
+          var ns = CT.mergeState(JSON.parse(JSON.stringify(b.state)));
+          if (b.messages && b.messages.length) {
+            var seen = {}, key = function (m) { return String(m.body || '').replace(/\s+/g, ' ').trim() + '|' + Math.floor((m.date || 0) / 60000); };
+            sms.concat(ns.pasted || []).forEach(function (m) { seen[key(m)] = 1; });
+            ns.pasted = ns.pasted || [];
+            b.messages.forEach(function (m) { if (m && m.body && !seen[key(m)]) { seen[key(m)] = 1; ns.pasted.push({ body: m.body, date: m.date }); } });
+          }
+          state = ns;
+        });
+        applyTheme(); render(); break;
       }
       case 'reset': {
-        openSheet('<h2>Reset everything?</h2><div class="subt">Card limits, shared people, labels and manual entries will be deleted. Your SMS are not touched.</div><div class="btnrow"><button class="btn danger" data-act="resetYes">Reset</button><button class="btn ghost" data-act="close">Cancel</button></div>');
+        openSheet('<h2>Erase all my data?</h2><div class="subt">Deletes everything you set up in Flosna on this phone: cards, shared people, labels, gam\'eya, loans, pasted messages and your Claude key. Your SMS inbox is not touched. This can\'t be undone.</div>' +
+          '<div class="btnrow"><button class="btn ghost" data-act="backup">Save a backup first</button><button class="btn danger" data-act="resetYes">Erase everything</button></div>');
         break;
       }
-      case 'resetYes': state = CT.defaultState(); save(); closeSheet(); render(); break;
+      case 'resetYes': {
+        if (!confirmTap(el, 'Tap again to erase')) break;
+        hideUndo(); state = CT.defaultState(); state.mig_cards1 = true;
+        if (A && A.setKey) A.setKey(''); if (A && A.clearMessages) { A.clearMessages(); sms = []; }
+        save(); chat = []; tab = 'cards'; sharedId = null; gamId = null; filter = 'all'; search = '';
+        closeSheet(true); applyTheme(); render(); toast('All Flosna data on this phone is erased'); setTimeout(guideSheet, 400);
+        break;
+      }
       case 'close': closeSheet(); break;
+      case 'dupOpen': dupSheet(); break;
+      case 'dupKeep': state.dupOk = state.dupOk || {}; state.dupOk[el.dataset.key] = 1; save(); render(); if (data.dups.length) dupSheet(); else closeSheet(); toast('Kept both'); break;
+      case 'dupHide': { var dh = el.dataset.id; withUndo('Hidden', function () { (state.overrides[dh] = state.overrides[dh] || {}).hidden = true; }); render(); if (data.dups.length) dupSheet(); else closeSheet(); break; }
+      case 'coverage': coverageSheet(); break;
+      case 'quietOk': { var qc = data.cardMap[el.dataset.key]; if (!qc) break; state.quietOk = state.quietOk || {}; state.quietOk[el.dataset.key] = qc.lastMsg; save(); render(); coverageSheet(); toast('No more notes about this card until a new message comes'); break; }
+      case 'undo': { if (!undoSnap) break; var us = undoSnap; hideUndo(); closeSheet(true); state = CT.mergeState(JSON.parse(us)); save(); applyTheme(); render(); toast('Undone'); break; }
       case 'setTheme': state.theme = el.dataset.id; save(); applyTheme(); render(); toast(themeById(state.theme).name); break;
       case 'styleOpen': styleSheet(); break;
       case 'styleCat': var sc = document.getElementById('stycat' + el.dataset.i); if (sc) sc.scrollIntoView({ behavior: 'smooth', block: 'start' }); return;
@@ -2288,7 +2446,7 @@
       case 'styleUse': if (sheetOpen) sheetOpen.onClose = null; state.theme = stylePick || state.theme; save(); applyTheme(); closeSheet(); render(); toast(themeById(state.theme).name); break;
       case 'editExp': expSheet(); break;
       case 'addExp': { state.expenses = readExpSheet(sh); state.expenses.push({ name: '', amount: 0, match: '' }); expSheet(); break; }
-      case 'delExp': { var L = readExpSheet(sh); var keep = []; sh.querySelectorAll('[data-en]').forEach(function (n, j) { if (String(j) !== el.dataset.i) keep.push(j); }); state.expenses = L.filter(function (x, j) { return keep.indexOf(j) >= 0; }); save(); expSheet(); break; }
+      case 'delExp': { if (!confirmTap(el, 'Tap again')) break; var L = readExpSheet(sh); var keep = []; sh.querySelectorAll('[data-en]').forEach(function (n, j) { if (String(j) !== el.dataset.i) keep.push(j); }); state.expenses = L.filter(function (x, j) { return keep.indexOf(j) >= 0; }); save(); expSheet(); break; }
       case 'saveExp': state.expenses = readExpSheet(sh).filter(function (x) { return x.amount > 0; }); save(); closeSheet(); render(); toast('Saved'); break;
       case 'askQ': askClaude(el.dataset.q); break;
       case 'kitGo': tab = el.dataset.t; sharedId = null; gamId = null; window.scrollTo(0, 0); render(); break;
@@ -2297,7 +2455,7 @@
       case 'newChat': chat = []; render(); break;
       case 'showSent': openSheet('<h2>What is sent to Claude</h2><div class="subt">Only this summary and your question. No SMS text, no card numbers beyond the last 4 digits.</div><div class="raw" style="max-height:60vh;overflow:auto">' + esc(JSON.stringify(finSummary(), null, 2)) + '</div>'); break;
       case 'saveKey': { var ki = $('#claudeKey'); if (A && A.setKey && ki) { A.setKey(ki.value); ki.value = ''; toast(A.hasKey() ? 'Key saved' : 'Key removed'); render(); } break; }
-      case 'delIcon': delete state.icons[el.dataset.app]; save(); closeSheet(); render(); break;
+      case 'delIcon': if (!confirmTap(el, 'Tap again to delete')) break; withUndo('Deleted', function () { delete state.icons[el.dataset.app]; }); closeSheet(); render(); break;
     }
   }
 
@@ -2316,6 +2474,7 @@
     if (e.key === 'Enter' && e.target.id === 'askIn' && e.target.value.trim()) askClaude(e.target.value.trim());
   });
   document.addEventListener('input', function (e) {
+    if (e.target.id === 'splitAmt' && sheetOpen && !e.isComposing) { splitHint(sheetOpen.sh); return; }
     if (e.isComposing) return;   // Android keyboards: changing the page mid-word can wipe what you typed
     if (sheetOpen && sheetOpen.loanForm && sheetOpen.sh.contains(e.target)) { if (e.target.id !== 'ln') { clearTimeout(loanT); loanT = setTimeout(loanRefresh, 350); } return; }
     if (sheetOpen && sheetOpen.payoff && sheetOpen.sh.contains(e.target)) { clearTimeout(loanT); loanT = setTimeout(payoffRefresh, 350); return; }
@@ -2335,11 +2494,16 @@
     }
   });
   document.addEventListener('change', function (e) {
+    if (e.target.id === 'restoreFile' && e.target.files && e.target.files[0]) {
+      var rf = new FileReader(); rf.onload = function () { restorePreview(String(rf.result || '')); };
+      rf.onerror = function () { toast('Could not read that file'); };
+      rf.readAsText(e.target.files[0]); e.target.value = ''; return;
+    }
     if (e.target.dataset && e.target.dataset.pick) {
       var tid = e.target.dataset.pick, pidp = (document.querySelector('#pickq') || {}).dataset;
       pidp = pidp ? pidp.id : null; if (!pidp) return;
       var o = state.overrides[tid] = state.overrides[tid] || {};
-      o.owner = e.target.checked ? pidp : 'me';
+      o.owner = e.target.checked ? pidp : 'me'; delete o.split;
       save(); data = CT.compute(state, sms);
       var T = document.querySelector('#picktot'); if (T) T.textContent = money(pickTotal(pidp), 'EGP', 0);
       return;
@@ -2416,7 +2580,7 @@
   function curKit() { var t = themeById(state.theme || 'glass'); return (t && t.k) || {}; }
   function mStart(b) { var d = new Date(); return new Date(d.getFullYear(), d.getMonth() - b, 1).getTime(); }
   function isMine(t) { return t.kind === 'purchase' && !t.isMove && !t.hidden && t.owner === 'me'; }
-  function sumMine(f, to) { var s = 0; data.txs.forEach(function (t) { if (isMine(t) && t.time >= f && t.time < to) s += t.egp; }); return s; }
+  function sumMine(f, to) { var s = 0; data.txs.forEach(function (t) { if (isMine(t) && t.time >= f && t.time < to) s += myPart(t); }); return s; }
   function incomeIn(f, to) {
     var re = new RegExp((state.incomeNames || ['TT Payment']).join('|'), 'i'), s = 0;
     data.txs.forEach(function (t) { if (t.kind === 'acct_in' && re.test(t.party || '') && t.time >= f && t.time < to) s += t.egp; }); return s;
@@ -2464,7 +2628,7 @@
     },
     heat: function () {
       var d = new Date(), y = d.getFullYear(), m = d.getMonth(), dim = new Date(y, m + 1, 0).getDate(), by = {};
-      data.txs.forEach(function (t) { if (isMine(t) && t.time >= mStart(0)) { var k = new Date(t.time).getDate(); by[k] = (by[k] || 0) + t.egp; } });
+      data.txs.forEach(function (t) { if (isMine(t) && t.time >= mStart(0)) { var k = new Date(t.time).getDate(); by[k] = (by[k] || 0) + myPart(t); } });
       var mx = Math.max.apply(null, Object.keys(by).map(function (k) { return by[k]; }).concat([1])), off = (new Date(y, m, 1).getDay() + 6) % 7, h = '';
       ['M', 'T', 'W', 'T', 'F', 'S', 'S'].forEach(function (x) { h += '<span class="hd">' + x + '</span>'; });
       for (var i = 0; i < off; i++) h += '<span></span>';
@@ -2474,7 +2638,7 @@
     },
     compare: function (N) {
       var a = {}, b = {}, cut = Date.now() - mStart(0);
-      data.txs.forEach(function (t) { if (!isMine(t)) return; if (t.time >= mStart(0)) a[t.app] = (a[t.app] || 0) + t.egp; else if (t.time >= mStart(1) && t.time < mStart(1) + cut) b[t.app] = (b[t.app] || 0) + t.egp; });
+      data.txs.forEach(function (t) { if (!isMine(t)) return; if (t.time >= mStart(0)) a[t.app] = (a[t.app] || 0) + myPart(t); else if (t.time >= mStart(1) && t.time < mStart(1) + cut) b[t.app] = (b[t.app] || 0) + myPart(t); });
       var keys = Object.keys(a).concat(Object.keys(b)).filter(function (k, i, s) { return s.indexOf(k) === i; }).sort(function (x, y) { return ((a[y] || 0) + (b[y] || 0)) - ((a[x] || 0) + (b[x] || 0)); }).slice(0, 6);
       var mx = Math.max.apply(null, keys.map(function (k) { return Math.max(a[k] || 0, b[k] || 0); }).concat([1]));
       return '<div class="kgrid">' + kt('This month', fmt(N.spent, 0), 'to day ' + N.day, 'spending') + kt('Last month', fmt(N.lastSame, 0), 'to day ' + N.day + ' ' + pct(N.spent, N.lastSame), 'spending') + '</div>' +
@@ -2504,7 +2668,7 @@
       return kbox('Targets', h);
     },
     leader: function () {
-      var a = {}; data.txs.forEach(function (t) { if (isMine(t) && t.time >= mStart(2)) a[t.app] = (a[t.app] || 0) + t.egp; });
+      var a = {}; data.txs.forEach(function (t) { if (isMine(t) && t.time >= mStart(2)) a[t.app] = (a[t.app] || 0) + myPart(t); });
       var top = Object.keys(a).sort(function (x, y) { return a[y] - a[x]; }).slice(0, 5), mx = top.length ? a[top[0]] : 1;
       return kbox('Top places · 3 months', top.map(function (k, i) { return '<button class="crow" data-act="app" data-app="' + esc(k) + '"><span class="rk">' + ['🥇', '🥈', '🥉', '4', '5'][i] + '</span><span class="cn">' + esc(k) + '</span><span class="cb"><i class="a" style="width:' + (a[k] / mx * 100) + '%"></i></span><span class="num cv">' + fmt(a[k], 0) + '</span></button>'; }).join('') || '<div class="s muted">No purchases yet.</div>');
     },
@@ -2526,13 +2690,13 @@
       var re = new RegExp((state.incomeNames || ['TT Payment']).join('|'), 'i'), h = '<table class="ktab"><tr><th>Month</th><th>Mine</th><th>Shared</th><th>Moves</th><th>In</th></tr>';
       for (var i = 0; i < 6; i++) {
         var f = mStart(i), to = i ? mStart(i - 1) : Infinity, s = [0, 0, 0, 0];
-        data.txs.forEach(function (t) { if (t.hidden || t.time < f || t.time >= to) return; if (t.kind === 'purchase') { if (t.isMove) s[2] += t.egp; else if (t.owner !== 'me') s[1] += t.egp; else s[0] += t.egp; } else if (t.kind === 'acct_in' && re.test(t.party || '')) s[3] += t.egp; });
+        data.txs.forEach(function (t) { if (t.hidden || t.time < f || t.time >= to) return; if (t.kind === 'purchase') { if (t.isMove) s[2] += t.egp; else if (t.owner !== 'me') s[1] += t.egp; else { s[0] += myPart(t); if (t.split) s[1] += t.split.egp; } } else if (t.kind === 'acct_in' && re.test(t.party || '')) s[3] += t.egp; });
         h += '<tr><td>' + MON[new Date(f).getMonth()] + ' ' + String(new Date(f).getFullYear()).slice(2) + '</td>' + s.map(function (v) { return '<td class="num">' + (v ? fmt(v, 0) : '–') + '</td>'; }).join('') + '</tr>';
       }
       return kbox('Statement · last 6 months', h + '</table>');
     },
     story: function (N) {
-      var a = {}; data.txs.forEach(function (t) { if (isMine(t) && t.time >= mStart(0)) a[t.app] = (a[t.app] || 0) + t.egp; });
+      var a = {}; data.txs.forEach(function (t) { if (isMine(t) && t.time >= mStart(0)) a[t.app] = (a[t.app] || 0) + myPart(t); });
       var top = Object.keys(a).sort(function (x, y) { return a[y] - a[x]; }).slice(0, 2), d = N.lastSame ? Math.round((N.spent - N.lastSame) / N.lastSame * 100) : null;
       var p1 = 'So far in ' + MON[new Date().getMonth()] + ' you have spent <b>' + money(N.spent, 'EGP', 0) + '</b>' + (d == null ? '.' : ', ' + (d > 0 ? '<b>' + d + '% more</b>' : '<b>' + Math.abs(d) + '% less</b>') + ' than by this day last month.');
       var p2 = top.length ? 'Most of it went to <b>' + esc(top[0]) + '</b> (' + fmt(a[top[0]], 0) + ')' + (top[1] ? ', then <b>' + esc(top[1]) + '</b> (' + fmt(a[top[1]], 0) + ')' : '') + '.' : '';
@@ -2575,7 +2739,7 @@
         '<div class="s" id="kitWiOut" style="line-height:1.6">' + kitWhatIf(N) + '</div>');
     },
     drill: function () {
-      var a = {}; data.txs.forEach(function (t) { if (isMine(t) && t.time >= mStart(0)) a[t.app] = (a[t.app] || 0) + t.egp; });
+      var a = {}; data.txs.forEach(function (t) { if (isMine(t) && t.time >= mStart(0)) a[t.app] = (a[t.app] || 0) + myPart(t); });
       var top = Object.keys(a).sort(function (x, y) { return a[y] - a[x]; }).slice(0, 6), mx = top.length ? a[top[0]] : 1;
       return kbox('This month by place · tap to drill in', top.map(function (k) { return '<button class="crow" data-act="app" data-app="' + esc(k) + '"><span class="cn">' + esc(k) + '</span><span class="cb"><i class="a" style="width:' + (a[k] / mx * 100) + '%"></i></span><span class="num cv">' + fmt(a[k], 0) + ' ›</span></button>'; }).join('') || '<div class="s muted">No purchases this month.</div>');
     },

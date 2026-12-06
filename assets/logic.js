@@ -329,6 +329,9 @@
       customParsers: [],    // user-taught SMS formats: {name, bank, kind, regex}
       rates: { USD: 50, GBP: 65, EUR: 55, SAR: 13.3, AED: 13.6 },
       theme: 'glass',
+      dupOk: {},            // possible-duplicate pairs the user kept: "idA|idB" -> 1
+      quietOk: {},          // cardKey -> time of the last message when the user said "I stopped using it"
+      lastBackup: 0,        // time of the last saved backup file
       lastSync: 0
     };
   }
@@ -707,6 +710,17 @@
         if (t.owner !== 'me' && !pmap[t.owner]) t.owner = 'me';
         t.autoOwner = !o.owner && t.owner !== 'me';
         if (t.owner !== 'me') t.person = t.owner;
+        // one purchase split between you and a shared person: you keep the rest, their share goes on their balance
+        t.split = null;
+        var sp = o.split;
+        if (sp && pmap[sp.person] && !t.isMove) {
+          var share = sp.pct != null ? t.egp * Math.max(0, Math.min(100, +sp.pct)) / 100 : Math.max(0, Math.min(t.egp, +sp.amount || 0));
+          share = Math.round(share * 100) / 100;
+          if (share > 0 && share < t.egp) {
+            t.split = { person: sp.person, egp: share, mine: Math.round((t.egp - share) * 100) / 100, pct: sp.pct != null ? +sp.pct : null };
+            t.owner = 'me'; t.person = null; t.autoOwner = false;
+          }
+        }
       } else if (t.kind === 'acct_in' || t.kind === 'card_payment' || t.kind === 'acct_out') {
         var pp = o.person === 'none' ? null : (o.person ? pmap[o.person] : byName(t.party));
         if (pp) { t.person = pp.id; t.purpose = o.purpose || (t.kind === 'acct_out' ? 'review' : 'paid'); }
@@ -783,6 +797,10 @@
     var lmap = {};
     ledgers.forEach(function (l) { lmap[l.id] = l; });
     txs.forEach(function (t) {
+      if (t.split && !t.hidden) {
+        var ls = lmap[t.split.person], fs = ls && parseYmd(ls.person.from);
+        if (ls && !(fs && t.time < fs)) { var part = Object.create(t); part.egp = t.split.egp; part.isSplitPart = true; ls.charges.push(part); ls.chargesTotal += part.egp; }
+      }
       if (!t.person || t.hidden || t.beforeFrom) return;
       var l = lmap[t.person]; if (!l) return;
       if (t.kind === 'purchase') { l.charges.push(t); l.chargesTotal += t.egp; return; }
@@ -904,9 +922,33 @@
     });
     subs.sort(function (a, b) { return (b.active - a.active) || (a.active ? a.next - b.next : b.last.time - a.last.time); });
 
+    // ---- Possible duplicates: one charge reported twice a few minutes apart ----
+    var dupOk = state.dupOk || {}, dups = [], DUPWIN = 10 * 60000;
+    for (var di = 0; di < txs.length; di++) {
+      var da = txs[di]; if (da.hidden) continue;
+      for (var dj = di + 1; dj < txs.length && txs[dj].time - da.time <= DUPWIN; dj++) {
+        var db = txs[dj];
+        if (db.hidden || db.kind !== da.kind || (db.cardKey || db.bank) !== (da.cardKey || da.bank) || db.cur !== da.cur || Math.abs(db.amount - da.amount) > 0.005) continue;
+        if (upper(db.merchant || db.party) !== upper(da.merchant || da.party)) continue;
+        var va = da.available != null ? da.available : da.balance, vb = db.available != null ? db.available : db.balance;
+        if (va != null && vb != null && Math.abs(va - vb) > 0.5) continue;   // the limit or balance moved twice: two real charges
+        var dk = da.id + '|' + db.id; if (dupOk[dk]) continue;
+        dups.push({ key: dk, a: da, b: db, sameText: String(da.raw).replace(/\s+/g, ' ').trim() === String(db.raw).replace(/\s+/g, ' ').trim() });
+      }
+    }
+
     // Totals
     var cardList = Object.keys(cards).map(function (k) { return cards[k]; })
       .sort(function (a, b) { return a.bank === b.bank ? a.last4.localeCompare(b.last4) : a.bank.localeCompare(b.bank); });
+    // how many messages each card had and when the last one came; a card that went quiet may mean the bank changed its wording
+    var quietOk = state.quietOk || {};
+    cardList.forEach(function (c) {
+      var times = c.txs.map(function (t) { return t.time; }).concat((c.statements || []).map(function (st) { return st.time; }));
+      c.msgCount = times.length;
+      c.lastMsg = times.reduce(function (a, x) { return x > a ? x : a; }, 0);
+      c.silentDays = c.lastMsg ? Math.round((startOfDay(now) - startOfDay(c.lastMsg)) / DAY) : null;
+      c.silent = c.bank !== 'INSTAPAY' && c.msgCount >= 3 && c.silentDays >= 21 && c.silentDays <= 180 && !(quietOk[c.key] >= c.lastMsg);
+    });
     var totals = {
       debt: cardList.reduce(function (a, c) { return a + (c.debt || 0); }, 0),
       knownLimits: cardList.every(function (c) { return c.debit || c.limit; }),
@@ -965,7 +1007,7 @@
       trail.reverse();
     }
 
-    return { trail: trail, txs: txs.slice().reverse(), apps: apps, subs: subs, moves: moves, cards: cardList, cardMap: cards, people: ledgers, peopleMap: lmap, gameyas: gameyas, plans: plans, sharedTotal: sharedTotal, unknown: unknown, declined: declined, totals: totals };
+    return { trail: trail, txs: txs.slice().reverse(), apps: apps, subs: subs, moves: moves, cards: cardList, cardMap: cards, people: ledgers, peopleMap: lmap, gameyas: gameyas, plans: plans, sharedTotal: sharedTotal, unknown: unknown, declined: declined, totals: totals, dups: dups };
   }
 
   var api = { upper: upper, BANK_NAMES: BANK_NAMES, parseEgypt: parseEgypt, moveTools: moveTools, MOVE_TOOLS: MOVE_TOOLS, parseCustom: parseCustom, appName: appName, parseSms: parseSms, compute: compute, defaultState: defaultState, mergeState: mergeState, hash: hash, parseYmd: parseYmd };

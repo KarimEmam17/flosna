@@ -14,3 +14,5 @@
    Tips: copy the message and replace only the changing parts with groups; escape `.` `(` `)` `*` with `\`; use `.+?` for text that changes.
 3. **Not an SMS** (app notification, email, iPhone)? Copy and use *Settings → Messages → Add messages by paste*.
 4. **Make it built in:** open an issue with one example where you changed the name, card number and amounts, or send a pull request with a line in `tools/test-banks.js`.
+
+**Card gone quiet?** Advisor warns when a card that used to send messages has been silent for 3 weeks. Open *Settings → Banks and cards* to see each card's last message, then check *Not understood* or teach the new format.

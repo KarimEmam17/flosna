@@ -18,3 +18,9 @@
 5. Bank messages it can't read go to *Settings → Messages → Not understood*.
 
 Not listed? See [[Adding a Bank or Card]].
+
+## Banks and cards
+*Settings → Banks and cards* shows how many messages each card sent and when the last one came. If a card that used to send messages goes quiet for 3 weeks, Advisor tells you — the bank may have changed its wording. Tap *I stopped using it* to silence it until a new message arrives.
+
+## Possible duplicates
+If the same charge (same card, amount and shop) arrives twice within 10 minutes, Activity shows *charge may be counted twice*. Hide the copy, or keep both if you really paid twice.

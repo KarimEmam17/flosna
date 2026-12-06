@@ -76,7 +76,7 @@ The general parser skips codes (OTP), adverts, failed and declined attempts, and
 ## Privacy
 
 - Your messages are read and processed **only on your phone**. Flosna has no server and no analytics.
-- Backups are off (`allowBackup=false`). Exports happen only when you share them yourself.
+- Android's automatic cloud backup is off (`allowBackup=false`). *Settings → Backup → Save backup file* writes a file where you choose (Downloads, Drive…). It holds your shared people's names and notes, and on iPhone also your bank messages; it never holds your Claude key. Keep it somewhere private.
 - **Ask Claude** is off until you add your own API key. When you ask a question, the app sends a *summary* (totals, bills, subscriptions, people's balances) to `api.anthropic.com`. It never sends raw SMS. The key is stored only in the app's private storage.
 
 See [PRIVACY.md](PRIVACY.md) for details.
@@ -113,6 +113,9 @@ Open `tools/demo.html` in Chrome. It loads the app with made-up demo messages.
 | R-10 | Offer 109 styles; *Layout* styles change the home screen (e.g. BI dashboards); previewing a style can be undone. |
 | R-11 | Keep the bottom bar fixed while scrolling; deleting anything needs a second tap. |
 | R-12 | Guide a new user on first launch. |
+| R-13 | Save a backup file and restore it, erase all data, and undo a delete. |
+| R-14 | Split one purchase between you and a shared person. |
+| R-15 | Point out charges that may be counted twice, and cards that stopped sending messages. |
 
 ## Build the APK
 
@@ -170,6 +173,15 @@ Run all automated tests with `npm test` (after `npm install && npx playwright in
 | TC-16 | R-06 | Gam'eya with your payout this month | No installment that month; "Received" is the payout minus your share | manual |
 | TC-17 | R-08 | Salary linked to EUR with a half-month bonus in June | June's expected salary includes the bonus at the EUR rate | manual |
 | TC-18 | R-09 | Set a bill due tomorrow, reminders 1 day before | A notification arrives at the chosen hour, also after a restart | manual (phone) |
+| TC-19 | R-13 | Save a backup file, clear people, restore the file, then Undo; try a file that isn't a backup | The file holds the data (no Claude key); restore brings it back; Undo reverts; other files are refused | automated |
+| TC-20 | R-13 | Settings → Erase all my data → Erase everything, once and twice | Nothing erased after one tap; everything erased after two | automated |
+| TC-21 | R-13, R-11 | Delete a shared person, tap Undo; delete from inside their edit sheet | Undo brings them back; the sheet's delete needs a second tap | automated |
+| TC-22 | R-14 | Split a Talabat charge 50% with a shared person | Half goes on their balance; your spending drops by the same amount | automated |
+| TC-23 | R-15 | The same charge arrives twice within minutes, plus a real second charge | Only the copy is flagged; Hide and Keep both clear the warning | automated |
+| TC-24 | R-15 | A card with no messages for 40 days | Advisor warns; Banks and cards shows it; "I stopped using it" silences it | automated |
+| TC-25 | R-05 | Change one Uber charge's owner and tick "Do the same for every Uber charge" | Every Uber charge now belongs to that person | automated |
+
+What users of other money apps complain about, and what Flosna does about each, is in [docs/RIVAL-COMPLAINTS.md](docs/RIVAL-COMPLAINTS.md).
 
 ## Testing and reviewing with several agents
 

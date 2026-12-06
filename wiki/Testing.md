@@ -6,7 +6,7 @@ npx playwright install chromium
 npm test
 ```
 - `tools/test-banks.js` — sample bank messages.
-- `tests/e2e.js` — 12 browser tests on demo data (TC-01…TC-12 in the README).
+- `tests/e2e.js` — 19 browser tests on demo data (TC-01…TC-12 and TC-19…TC-25 in the README).
 - Manual phone checks: TC-14…TC-18.
 
 ## Several agents reviewing in parallel

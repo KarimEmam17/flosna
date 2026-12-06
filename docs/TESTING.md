@@ -9,7 +9,7 @@ npm test
 ```
 
 - `tools/test-banks.js` reads example bank messages (made-up data) and checks what each one becomes.
-- `tests/e2e.js` opens the app in a headless browser with the demo data and runs TC-01 … TC-12 from the README.
+- `tests/e2e.js` opens the app in a headless browser with the demo data and runs TC-01 … TC-12 and TC-19 … TC-25 from the README.
 
 GitHub Actions runs both on every push and pull request (`.github/workflows/build.yml`, job *Tests*). A red cross on a commit means a test failed; open the run to see which one.
 

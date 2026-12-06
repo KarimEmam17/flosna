@@ -12,6 +12,8 @@ enum Store {
 
     static var messagesChanged: Double { d.double(forKey: "messagesChanged") }
 
+    static func clearMessages() { d.removeObject(forKey: "messages"); d.set(Date().timeIntervalSince1970, forKey: "messagesChanged") }
+
     static func messages() -> [[String: Any]] { (d.array(forKey: "messages") as? [[String: Any]]) ?? [] }
 
     static func messagesJSON() -> String {

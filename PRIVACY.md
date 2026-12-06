@@ -20,3 +20,5 @@ Your Anthropic API key is stored only in the app's private storage. It is never 
 **Permissions.** `READ_SMS` is used to read bank messages. `INTERNET` is used only for Ask Claude and exchange rates. `POST_NOTIFICATIONS` and `RECEIVE_BOOT_COMPLETED` are used for payment reminders, which are scheduled on the phone.
 
 If you publish a fork on Google Play, note that SMS permissions require a Play policy declaration ("SMS-based money management").
+
+**Backup file.** *Settings → Backup → Save backup file* writes one file to the place you choose (Downloads, Google Drive, Files). It contains everything you set up: card names and limits, shared people with their names and notes, labels, gam'eya, loans and your changes to charges. On iPhone it also contains the bank messages Shortcuts handed to Flosna, because they exist nowhere else. It never contains your Claude API key. Nothing is uploaded unless you put the file somewhere yourself. *Erase all my data* deletes everything Flosna stored on the phone, including the key; your SMS inbox is not touched.
