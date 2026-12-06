@@ -183,7 +183,7 @@
     s += 'html{background:' + (dark ? '#000' : '#fff') + '}';
     s += 'body{background:' + t.bg + ' !important;background-attachment:fixed !important;color:' + text + ';font-family:' + font + '}';
     s += 'body::before{display:' + (t.stars ? 'block' : 'none') + '}body::after{display:' + (t.waves ? 'block' : 'none') + '}';
-    s += 'header{background:' + (dark ? 'rgba(0,0,0,.35)' : 'rgba(255,255,255,.55)') + ';' + bf + 'border-bottom:1px solid ' + line + '}';
+    s += 'header{background:' + (dark ? 'rgba(0,0,0,.72)' : 'rgba(255,255,255,.85)') + ';' + bf + 'border-bottom:1px solid ' + line + '}';
     s += 'header h1{font-family:' + hfont + ';color:' + text + ';font-weight:600}';
     s += '.hero,.list,.stat,.kt{background:' + t.panel + ' !important;border:' + t.border + ' !important;border-radius:' + r + 'px;box-shadow:' + shadow + ' !important;' + bf + 'color:' + text + '}';
     s += '.stat,.kt{border-radius:' + Math.min(r, 18) + 'px}';
@@ -200,7 +200,7 @@
     s += '.iconbtn{background:' + input + ';border:' + t.border + ';color:' + text + ';border-radius:' + (r > 12 ? '50%' : br + 'px') + ';' + bf + '}';
     s += '.alybtn{border-radius:' + (r > 12 ? 99 : br) + 'px}';
     if (!dark) s += '.alybtn{color:#6b3fd0;background:rgba(140,90,255,.14);border:1px solid rgba(107,63,208,.35)}.alybtn.on{background:#8c5aff;color:#fff}';
-    s += 'nav{' + (navBar ? 'margin:0;border-radius:0;' : 'margin:0 10px 10px;border-radius:' + Math.min(r + 4, 26) + 'px;') + 'background:' + (dark ? 'rgba(10,10,16,.82)' : 'rgba(255,255,255,.92)') + ';border:' + t.border + ';' + bf + 'box-shadow:' + shadow + '}';
+    s += 'nav{' + (navBar ? 'margin:0;border-radius:0;' : 'margin:0 10px 10px;border-radius:' + Math.min(r + 4, 26) + 'px;') + 'background:' + (dark ? 'rgba(10,10,16,.94)' : 'rgba(255,255,255,.97)') + ';border:' + t.border + ';' + bf + 'box-shadow:' + shadow + '}';
     s += 'nav button{color:' + muted + ';font-family:' + font + '}nav button.on{color:' + text + ';text-shadow:none}nav button.on svg{color:' + accent + ';filter:none}nav button.on::after{background:' + accent + ';box-shadow:none}';
     s += '.sheet{background:' + sheet + ';color:' + text + ';border:' + t.border + ';border-bottom:0;' + bf + '}.sheet .grab{background:' + line + '}';
     s += '.scrim{background:rgba(0,0,0,.35)}';
