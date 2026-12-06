@@ -57,7 +57,21 @@ The step-by-step guide for new users is in [docs/GUIDE.md](docs/GUIDE.md). The a
 
 The general parser skips codes (OTP), adverts, failed and declined attempts, and messages from phone companies and wallets. `node tools/test-banks.js` runs the example messages.
 
-**Another bank?** Go to Settings → *Teach a new message format*. Paste a regular expression with named groups (`amount`, `cur`, `last4`, `merchant`, `party`, `available`, `date`) and test it against a real message, all inside the app. Pull requests that add a built-in parser to `assets/logic.js` are very welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+### How messages are filtered
+
+1. Flosna reads the SMS inbox on the phone. Your own formats (below) are tried first, then the built-in readers.
+2. **Sender:** messages from phone companies, wallets and shops (Vodafone, e&, Orange, WE, Fawry, InstaPay ads, valU…) are never read as a bank. Known bank senders are read in full. A sender with a name (not a phone number) that Flosna doesn't know is kept only if the message clearly reports a card or account transaction with its last 4 digits.
+3. **Not transactions:** OTP codes, failed attempts, requests and adverts are dropped; declined payments are kept apart.
+4. **Duplicates:** the same message received twice, and InstaPay's copy of a bank transfer, count once.
+5. Bank messages Flosna recognises as a bank but can't read go to *Settings → Messages → Not understood*.
+
+### A card or bank Flosna doesn't recognise
+
+1. **Look in *Settings → Messages → Not understood*.** If the card's messages are there, Flosna sees the bank but not the wording.
+2. **Teach the format:** *Settings → Teach a new message format → + Add*. Give it a name, the bank's short name and the type (card purchase, card payment, money in, money out). Write a pattern with named groups: `amount` (required), and any of `cur`, `last4`, `merchant`, `party`, `available`, `date`. Paste one real message, tap **Test** (it shows what was read), then **Save**. The card appears straight away with all its old messages. Example for "Card 1234 used for EGP 250.00 at CARREFOUR. Available EGP 9,750.00":
+   `Card (?<last4>\d{4}) used for (?<cur>EGP|USD) (?<amount>[\d,.]+) at (?<merchant>.+?)\. Available EGP (?<available>[\d,.]+)`
+3. **Messages that are not SMS** (app notifications, email, an iPhone): copy them and use *Settings → Messages → Add messages by paste*.
+4. **Make it built in for everyone:** open an issue with one example message where you changed the name, card number and amounts, or send a pull request with a test line in `tools/test-banks.js` (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## Privacy
 
@@ -70,6 +84,35 @@ See [PRIVACY.md](PRIVACY.md) for details.
 ## Try it in a browser
 
 Open `tools/demo.html` in Chrome. It loads the app with made-up demo messages.
+
+## Requirements
+
+**To use it**
+- Android 7.0 or newer, with permission to read SMS (to read bank messages) and to post notifications (for reminders). Nothing else: no account and no internet needed.
+- iPhone: iOS 16 or newer, with a Shortcuts automation that hands each bank SMS to Flosna (iPhones don't let apps read SMS).
+- Optional: an Anthropic API key for *Ask Claude* and *Review with Claude*; internet for live exchange rates.
+
+**To build it**
+- Android: Linux with `aapt`, `apksigner`, `zipalign`, `dalvik-exchange`, `android-sdk-platform-23` and a JDK (see *Build the APK*).
+- iOS: macOS with Xcode 15+ and xcodegen.
+- Tests: Node.js 18+ and Playwright (`npm install && npx playwright install chromium`).
+
+**What the app must do** (each line is checked by the test cases below)
+
+| ID | Requirement |
+|---|---|
+| R-01 | Read bank SMS on the phone and never send them anywhere. |
+| R-02 | Understand messages from HSBC, Banque Misr, NBE, CIB, QNB, AAIB, Mashreq and other Egyptian banks; ignore OTPs, adverts and failed payments; list messages it could not read. |
+| R-03 | Let the user teach a new message format, or paste messages, when a bank or card is not recognised. |
+| R-04 | Show each credit card's limit, amount owed, available amount and monthly bill with its due date. |
+| R-05 | Keep a balance for each shared person; everything is the user's unless the user gives an app, shop or charge to that person. |
+| R-06 | Track gam'eya, installment plans, bank loans and things paid off by transfer, each month until they end. |
+| R-07 | Calculate loans correctly (reducing and flat rates) and let the user pay off early or delete. |
+| R-08 | Forecast salary (EGP or linked to a foreign currency, bonuses, annual increase). |
+| R-09 | Remind the user before payments are due. |
+| R-10 | Offer 109 styles; *Layout* styles change the home screen (e.g. BI dashboards); previewing a style can be undone. |
+| R-11 | Keep the bottom bar fixed while scrolling; deleting anything needs a second tap. |
+| R-12 | Guide a new user on first launch. |
 
 ## Build the APK
 
@@ -102,6 +145,45 @@ assets/uistyles.js         uistyleguide.com categories: skins + layout kits (den
 tools/samples.js           made-up demo messages
 ios/                       iPhone app (Swift wrapper + Shortcuts action), see ios/README.md
 ```
+
+## Test cases
+
+Run all automated tests with `npm test` (after `npm install && npx playwright install chromium`). GitHub runs them on every push.
+
+| ID | Checks | What is done | Expected | How |
+|---|---|---|---|---|
+| TC-01 | R-01 | Open every tab and the Shared and Settings screens | Each shows content, no script errors | automated |
+| TC-02 | R-02, R-04 | Load the demo messages | Credit cards and the total owed are shown | automated |
+| TC-03 | R-10 | Apply each of the 109 styles | The home screen renders with no errors | automated |
+| TC-04 | R-10 | Choose Data-Dense, Heatmap, Predictive, Comparative, Sales Intelligence | The home screen shows the matching dashboard | automated |
+| TC-05 | R-10 | Preview a style, tap Back; preview again, tap Use | Back keeps the old style; Use keeps the new one | automated |
+| TC-06 | R-11 | Scroll to the middle and the end of Cards | The bottom bar stays at the bottom | automated |
+| TC-07 | R-07 | Loan of 500,000 at 14% reducing for 5 years | Monthly payment 11,634; the typed name stays | automated |
+| TC-08 | R-06, R-07 | Save a loan; open Spending; tap *I paid it off* twice | Listed with its end month; then marked paid off | automated |
+| TC-09 | R-06 | People → a name → *I'm paying this off*, 20,000 left | Shows 20,000 left and appears in Spending | automated |
+| TC-10 | R-11 | Tap ✕ on a shared person and a loan, once and twice | Nothing deleted after one tap; deleted after two | automated |
+| TC-11 | R-01 | Use every tab with live rates off | No network requests | automated |
+| TC-12 | R-12 | Open the app with no saved data | The first-run guide appears | automated |
+| TC-13 | R-02 | `node tools/test-banks.js` | Every sample bank message is read as expected | automated |
+| TC-14 | R-03 | Settings → *Teach a new message format* → write a pattern, paste a message, Test, Save | The test shows the amount and card; the card appears | manual |
+| TC-15 | R-05 | Add a person, give them one app, pay them by transfer | Only that app's charges are theirs; the transfer lowers their balance | manual |
+| TC-16 | R-06 | Gam'eya with your payout this month | No installment that month; "Received" is the payout minus your share | manual |
+| TC-17 | R-08 | Salary linked to EUR with a half-month bonus in June | June's expected salary includes the bonus at the EUR rate | manual |
+| TC-18 | R-09 | Set a bill due tomorrow, reminders 1 day before | A notification arrives at the chosen hour, also after a restart | manual (phone) |
+
+## Testing and reviewing with several agents
+
+The repository comes with Claude Code reviewers in `.claude/agents/`:
+
+| Agent | What it does |
+|---|---|
+| `qa-tester` | runs `npm test`, walks the manual test cases, tries edge cases |
+| `code-reviewer` | reviews `git diff` for bugs, money maths and broken saved data |
+| `privacy-reviewer` | checks that SMS stay on the phone and no personal data or keys are in the repo |
+| `ui-reviewer` | screenshots every screen in many styles and reports layout problems |
+| `bank-parser-tester` | adds tests and fixes for bank messages that are not understood |
+
+In Claude Code, from the project folder, run `/review-all` to start the first four in parallel and get one merged report, or ask for one by name, e.g. "use the privacy-reviewer". More detail in [docs/TESTING.md](docs/TESTING.md).
 
 ## License
 

@@ -1,0 +1,11 @@
+{
+  "name": "flosna",
+  "private": true,
+  "description": "Flosna tests (the app itself has no npm dependencies)",
+  "scripts": {
+    "test": "node tools/test-banks.js && node tests/e2e.js",
+    "test:banks": "node tools/test-banks.js",
+    "test:e2e": "node tests/e2e.js"
+  },
+  "devDependencies": { "playwright": "^1.48.0" }
+}
