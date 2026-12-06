@@ -1,0 +1,1 @@
+Flosna · فلوسنا — your bank messages stay on your phone.

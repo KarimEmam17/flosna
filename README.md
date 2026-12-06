@@ -41,7 +41,7 @@ It was built for households where a partner, a parent, a sibling or a friend use
 
 ## How to use it
 
-The step-by-step guide for new users is in [docs/GUIDE.md](docs/GUIDE.md). The app also shows it the first time it opens, and again from *Settings → How to use Flosna*.
+The full documentation is in the **[wiki](https://github.com/KarimEmam17/flosna/wiki)** (source in [`wiki/`](wiki)). The step-by-step guide for new users is in [docs/GUIDE.md](docs/GUIDE.md). The app also shows it the first time it opens, and again from *Settings → How to use Flosna*.
 
 ## Banks it reads today
 
